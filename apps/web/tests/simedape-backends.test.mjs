@@ -1,6 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getRunMetrics, runMetricsDownloadUrl, getRun, getSimedapeHealth, getSimedapeBackend, getSimedapeBackendDefault, listRuns, modelDownloadUrl } from '../lib/simedape-api.ts'
+import { getRunMetrics, runMetricsDownloadUrl, getRun, getSimedapeHealth, getSimedapeBackend, getSimedapeBackendDefault, resolveSimedapeBackend, listRuns, modelDownloadUrl } from '../lib/simedape-api.ts'
+
+test('A disabled Python backend cannot be selected by an old URL or default', () => {
+  const config = { default: 'python', backends: [
+    { id: 'python', configured: true, enabled: false },
+    { id: 'scala', configured: true, enabled: true },
+  ] }
+  assert.equal(resolveSimedapeBackend('python', config), 'scala')
+  config.backends[0].enabled = true
+  assert.equal(resolveSimedapeBackend('python', config), 'python')
+  config.backends[0].configured = false
+  assert.equal(resolveSimedapeBackend('python', config), 'scala')
+})
 
 test('Scala is the default; URL and deployment choices can explicitly select Python', async () => {
   const oldWindow = globalThis.window

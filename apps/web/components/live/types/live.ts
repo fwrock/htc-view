@@ -7,6 +7,7 @@ export interface LiveEnvelope {
   simulationId: string;
   entityId: string;
   tick: number;
+  realTimeMs?: number;
   lamportTick: number;
   label: string;
   data: Record<string, unknown>;

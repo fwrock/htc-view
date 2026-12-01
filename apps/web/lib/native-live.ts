@@ -147,7 +147,7 @@ export function decodeLiveGeometry(raw: NativeLiveGeometry, runId: string) {
   return { raw, nodes, links }
 }
 
-export function parseStreamFrame(text: string, simulationId?: string) {
+export function parseStreamFrame(text: string, simulationId?: string, nowMs = Date.now(), maxAgeMs = 2000) {
   const frame = JSON.parse(text)
   if (frame.type === "stream_ready") {
     if (
@@ -160,6 +160,9 @@ export function parseStreamFrame(text: string, simulationId?: string) {
     return frame as StreamReady
   }
   if (simulationId && frame.simulationId !== simulationId) return null
+  if (frame.realTimeMs !== undefined && (
+    !Number.isFinite(frame.realTimeMs) || frame.realTimeMs <= 0 || nowMs - frame.realTimeMs > maxAgeMs
+  )) return null
   if (
     typeof frame.simulationId !== "string" ||
     typeof frame.entityId !== "string" ||

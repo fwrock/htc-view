@@ -17,11 +17,25 @@ export function getSimedapeBackend(): SimedapeBackend {
   return process.env.NEXT_PUBLIC_SIMEDAPE_BACKEND === "python" ? "python" : "scala"
 }
 
-export async function getSimedapeBackendDefault(): Promise<SimedapeBackend> {
+export interface SimedapeBackends {
+  default: SimedapeBackend
+  backends: { id: SimedapeBackend; configured: boolean; enabled?: boolean }[]
+}
+
+export function resolveSimedapeBackend(choice: SimedapeBackend, config: SimedapeBackends): SimedapeBackend {
+  const allowed = config.backends.filter(b => b.configured && b.enabled !== false).map(b => b.id)
+  if (allowed.includes(choice)) return choice
+  return allowed.includes(config.default) ? config.default : "scala"
+}
+
+export async function getSimedapeBackends(): Promise<SimedapeBackends> {
   const response = await fetch(`${BASE_URL}/api/backends`)
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  const result = await response.json() as { default: string }
-  return result.default === "python" ? "python" : "scala"
+  return await response.json() as SimedapeBackends
+}
+
+export async function getSimedapeBackendDefault(): Promise<SimedapeBackend> {
+  return (await getSimedapeBackends()).default === "python" ? "python" : "scala"
 }
 
 function apiBase(): string {

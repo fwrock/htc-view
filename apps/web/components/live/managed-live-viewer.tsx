@@ -7,9 +7,6 @@ import Link from "next/link"
 import { MapView, type VehicleRepresentation } from "./map/MapView"
 import { SpeedLegend } from "./map/SpeedLegend"
 import { useLiveSegments } from "./live/useLiveSegments"
-import { useLivePlaybackStore } from "./timeline/livePlaybackStore"
-import { useLivePlaybackLoop } from "./timeline/useLivePlaybackLoop"
-import { LiveTimelineScrubber } from "./timeline/LiveTimelineScrubber"
 import { buildFreeSpeedLookup } from "./data/loadFrames"
 import {
   liveRequest,
@@ -133,7 +130,7 @@ function ReadyLiveMap({
     geometry.links,
     geometry.nodes,
     geometry.raw.ticks_per_second,
-    { simulationId: runId, onReady: ready }
+    { simulationId: runId, onReady: ready, windowTicks: Math.max(2, geometry.raw.ticks_per_second * 2) }
   )
   useEffect(() => {
     if (
@@ -177,14 +174,7 @@ function ReadyLiveMap({
     descriptor.readiness_token,
     descriptor.geometry_sha256,
   ])
-  const currentTick = useLivePlaybackStore((state) => state.currentTick)
-  useLivePlaybackLoop(geometry.raw.ticks_per_second)
-  useEffect(() => {
-    useLivePlaybackStore.getState().reset()
-  }, [runId])
-  useEffect(() => {
-    useLivePlaybackStore.getState().setTickMax(live.latestTick)
-  }, [live.latestTick])
+  const currentTick = live.latestTick
   const speeds = useMemo(
     () => buildFreeSpeedLookup(geometry.links),
     [geometry.links]
@@ -255,7 +245,6 @@ function ReadyLiveMap({
         )}
       </div>
       <SpeedLegend />
-      <LiveTimelineScrubber />
     </div>
   )
 }

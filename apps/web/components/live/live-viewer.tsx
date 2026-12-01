@@ -13,9 +13,6 @@ import type { LinksTable, Manifest, NodesTable, RailLinksTable, StopConfig, Traf
 import { MapView, type VehicleRepresentation } from "./map/MapView"
 import { SpeedLegend } from "./map/SpeedLegend"
 import { useLiveSegments } from "./live/useLiveSegments"
-import { useLivePlaybackStore } from "./timeline/livePlaybackStore"
-import { useLivePlaybackLoop } from "./timeline/useLivePlaybackLoop"
-import { LiveTimelineScrubber } from "./timeline/LiveTimelineScrubber"
 import { getSimulationStatus, getSimulationConfig } from "@/lib/htc-api"
 import { latestRecordedBase, liveStreamUrl } from "@/lib/live-session"
 import { getSimulations } from "@/lib/simedape-api"
@@ -129,28 +126,10 @@ export function LiveViewer() {
     staticData?.links ?? emptyLinks,
     staticData?.nodes ?? emptyNodes,
     staticData?.manifest.ticksPerSecond ?? 1,
-    { enabled: !!staticData && !!reportId, simulationId: reportId ?? undefined, railLinks: staticData?.railLinks, windowTicks: (staticData?.manifest.tickMax ?? 86400) + 1 }
+    { enabled: !!staticData && !!reportId, simulationId: reportId ?? undefined, railLinks: staticData?.railLinks, windowTicks: Math.max(2, (staticData?.manifest.ticksPerSecond ?? 1) * 2) }
   )
 
-  const currentTick = useLivePlaybackStore((s) => s.currentTick)
-
-  // Drive the human-controlled visualization clock (play/pause/scrub/speed). The segment
-  // store still ingests at the socket's arrival rate; this clock just controls *when* we look
-  // at that buffer.
-  useLivePlaybackLoop(staticData?.manifest.ticksPerSecond ?? 1)
-
-  // The live edge (highest tick seen so far) is the playback clock's ceiling.
-  useEffect(() => {
-    useLivePlaybackStore.getState().setTickMax(latestTick)
-  }, [latestTick])
-
-  // Switching scenarios re-creates the segment store and starts a fresh clock.
-  useEffect(() => {
-    const playback = useLivePlaybackStore.getState()
-    playback.reset()
-    playback.setSpeedMultiplier(30)
-    playback.play()
-  }, [scenarioId, reportId])
+  const currentTick = latestTick
 
   const freeSpeedLookup = useMemo(
     () => (staticData ? buildFreeSpeedLookup(staticData.links) : new Map<string, number>()),
@@ -192,7 +171,6 @@ export function LiveViewer() {
       />
       <LiveStatusBadge connectionState={connectionState} tick={currentTick} edgeTick={latestTick} vehicleCount={segments.length} />
       <SpeedLegend />
-      <LiveTimelineScrubber />
       <ScenarioControls
         scenarioId={scenarioId}
         bundledScenarios={bundledScenarios}

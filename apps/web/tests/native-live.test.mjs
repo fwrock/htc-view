@@ -153,3 +153,11 @@ test("HTC 3.9 bridge frames preserve large actor IDs and vehicle kind in live mo
   assert(segments.vehicleId.every(id => id === identity))
   assert(segments.vehicleKind.every(kind => kind === "Car"))
 })
+
+test('live drops delayed wall-clock frames without replaying the simulation duration', () => {
+  const frame = { simulationId: 'run-a', entityId: '1', tick: 80000, lamportTick: 80000,
+    label: 'micro_update', data: {}, realTimeMs: 9000 }
+  assert.ok(parseStreamFrame(JSON.stringify(frame), 'run-a', 10000))
+  assert.equal(parseStreamFrame(JSON.stringify(frame), 'run-a', 12001), null)
+  assert.equal(parseStreamFrame(JSON.stringify({ ...frame, realTimeMs: 0 }), 'run-a', 10000), null)
+})

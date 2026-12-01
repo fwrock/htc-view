@@ -6,7 +6,7 @@ import { selectionRunStamp } from "@/lib/simedape-selection"
 import { estimationInputs, roadMetadataError, scenarioRoadFile } from "@/lib/simedape-estimation"
 import { SelectionSchedulingControl } from "@/components/simedape/selection-scheduling"
 import type { SelectionScheduling } from "@/lib/simedape-api"
-import { getSimedapeBackend, getSimedapeBackendDefault } from "@/lib/simedape-api"
+import { getSimedapeBackend, getSimedapeBackends, resolveSimedapeBackend } from "@/lib/simedape-api"
 import { warpingSettings } from "@/lib/simedape-warping"
 import { isTrainingRun, hasTrainingModel } from "@/lib/simedape-training"
 import { TrainingRecovery } from "@/components/simedape/training-recovery"
@@ -503,6 +503,7 @@ export default function SimedapePage() {
   const [form, setForm] = useState<Form>(BLANK)
   const [hydrated, setHydrated] = useState(false)
   const [backend, setBackend] = useState<"python" | "scala">("scala")
+  const [availableBackends, setAvailableBackends] = useState<("python" | "scala")[]>(["scala"])
   const [runs, setRuns] = useState<RunSummary[]>([])
   const [online, setOnline] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -530,13 +531,14 @@ export default function SimedapePage() {
     let cancelled = false
     void (async () => {
       const url = new URL(window.location.href)
-      if (!url.searchParams.has("backend")) {
-        const preferred = await getSimedapeBackendDefault().catch(() => getSimedapeBackend())
-        if (cancelled) return
-        url.searchParams.set("backend", preferred)
-        window.history.replaceState(null, "", url)
-      }
-      const selected = getSimedapeBackend()
+      const config = await getSimedapeBackends().catch(() => ({
+        default: "scala" as const, backends: [{ id: "scala" as const, configured: true, enabled: true }],
+      }))
+      if (cancelled) return
+      const selected = resolveSimedapeBackend(url.searchParams.has("backend") ? getSimedapeBackend() : config.default, config)
+      setAvailableBackends(config.backends.filter(b => b.configured && b.enabled !== false).map(b => b.id))
+      url.searchParams.set("backend", selected)
+      window.history.replaceState(null, "", url)
       setBackend(selected)
       try {
         // Preserve existing Python forms while keeping Scala snapshots separate.
@@ -905,7 +907,7 @@ export default function SimedapePage() {
           <p className="text-xs text-muted-foreground">{translateText("Estimação do resultado completo a partir de uma simulação parcial.")}</p>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <label className="flex items-center gap-2">
+          {availableBackends.length > 1 && <label className="flex items-center gap-2">
             <span>SimEDaPE backend</span>
             <select aria-label="SimEDaPE backend" className="rounded-sm border border-input bg-background px-2 py-1"
               value={backend} disabled={!hydrated} onChange={(event) => {
@@ -913,10 +915,9 @@ export default function SimedapePage() {
                 url.searchParams.set("backend", event.target.value)
                 window.location.assign(url.toString())
               }}>
-              <option value="python">Python</option>
-              <option value="scala">Scala</option>
+              {availableBackends.map(id => <option key={id} value={id}>{id === "python" ? "Python" : "Scala"}</option>)}
             </select>
-          </label>
+          </label>}
           <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-2 py-1">
             <span className={cn("size-2 rounded-full", online === null ? "bg-muted-foreground" : online ? "bg-green-500" : "bg-red-500")} />
             {online === null ? translateText("verificando…") : online ? translateText("API online") : translateText("API offline")}
