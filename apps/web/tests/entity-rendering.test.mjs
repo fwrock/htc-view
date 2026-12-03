@@ -486,7 +486,7 @@ test("rail links render as bed + two rails per track, with sleepers only in the 
   )
   assert.deepEqual(
     createRailLinkLayers(rail, null).map((l) => l.props.id),
-    ["rail-bed", "rail-detail"]
+    ["rail-bed", "rail-detail", "rail-sleepers"]
   )
 })
 

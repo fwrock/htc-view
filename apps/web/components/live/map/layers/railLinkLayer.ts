@@ -1,3 +1,4 @@
+import { visibleLinkIndices } from "../linkSpatialIndex"
 import { LineLayer } from "@deck.gl/layers"
 import type { RailLinksTable } from "../../types/replay"
 import { LANE_WIDTH_M } from "../entityGeometry"
@@ -29,22 +30,57 @@ function tracksOf(railLinks: RailLinksTable, i: number): { coords: [number, numb
   }))
 }
 
-/** Ballast bed + two steel rails per track, always; sleepers only inside `detail` because they
- * are ~25 cm wide and a long line has well over a thousand of them per kilometre. */
-export function buildRailStrokes(railLinks: RailLinksTable, detail: ViewWindow | null): { bed: RailStroke[]; fine: RailStroke[] } {
+const staticStrokes = new WeakMap<RailLinksTable, { bed: RailStroke[]; fine: RailStroke[] }>()
+function baseStrokes(railLinks: RailLinksTable) {
+  const cached = staticStrokes.get(railLinks)
+  if (cached) return cached
   const bed: RailStroke[] = [], fine: RailStroke[] = []
   for (let i = 0; i < railLinks.length; i++) {
     for (const { coords, subway } of tracksOf(railLinks, i)) {
-      bed.push({ linkId: railLinks.linkId[i]!, segment: [coords[0]!, coords[coords.length - 1]!], widthM: Math.min(LANE_WIDTH_M, TRACK_SPACING_M - 0.4) , color: [...BED[subway ? "subway" : "rail"]] as RailStroke["color"] })
-      if (detail && touchesWindow(coords, detail))
-        for (const segment of sleeperSegments(coords, 0.7, 1.2)) fine.push({ linkId: railLinks.linkId[i]!, segment, widthM: 0.26, color: SLEEPER })
+      bed.push({ linkId: railLinks.linkId[i]!, segment: [coords[0]!, coords[coords.length - 1]!], widthM: Math.min(LANE_WIDTH_M, TRACK_SPACING_M - 0.4), color: [...BED[subway ? "subway" : "rail"]] as RailStroke["color"] })
       for (const side of [-GAUGE_M / 2, GAUGE_M / 2]) {
         const rail = offsetPolyline(coords, side)
         fine.push({ linkId: railLinks.linkId[i]!, segment: [rail[0]!, rail[rail.length - 1]!], widthM: 0.14, color: STEEL })
       }
     }
   }
-  return { bed, fine }
+  const result = { bed, fine }
+  staticStrokes.set(railLinks, result)
+  return result
+}
+
+/** Clip long tracks before generating sub-metre sleepers. */
+function clipTrack(coords: [number, number][], w: ViewWindow): [number, number][] | null {
+  const a = coords[0]!, b = coords[coords.length - 1]!
+  const dx = b[0] - a[0], dy = b[1] - a[1]
+  let lo = 0, hi = 1
+  for (const [p, q] of [[-dx, a[0] - w.west], [dx, w.east - a[0]], [-dy, a[1] - w.south], [dy, w.north - a[1]]] as [number, number][]) {
+    if (p === 0) { if (q < 0) return null; continue }
+    const t = q / p
+    if (p < 0) lo = Math.max(lo, t)
+    else hi = Math.min(hi, t)
+    if (lo > hi) return null
+  }
+  return [[a[0] + lo * dx, a[1] + lo * dy], [a[0] + hi * dx, a[1] + hi * dy]]
+}
+function detailStrokes(railLinks: RailLinksTable, detail: ViewWindow | null): RailStroke[] {
+  const sleepers: RailStroke[] = []
+  if (!detail) return sleepers
+  for (const i of visibleLinkIndices(railLinks, detail)) {
+    for (const { coords } of tracksOf(railLinks, i)) {
+      if (!touchesWindow(coords, detail)) continue
+      const clipped = clipTrack(coords, detail)
+      if (!clipped) continue
+      for (const segment of sleeperSegments(clipped, 0.7, 1.2))
+        sleepers.push({ linkId: railLinks.linkId[i]!, segment, widthM: 0.26, color: SLEEPER })
+    }
+  }
+  return sleepers
+}
+
+export function buildRailStrokes(railLinks: RailLinksTable, detail: ViewWindow | null): { bed: RailStroke[]; fine: RailStroke[] } {
+  const base = baseStrokes(railLinks)
+  return detail ? { bed: base.bed, fine: [...base.fine, ...detailStrokes(railLinks, detail)] } : base
 }
 
 function strokeLayer(id: string, data: RailStroke[], minPx: number, color?: (id: string) => [number, number, number]): LineLayer<RailStroke> {
@@ -63,6 +99,7 @@ function strokeLayer(id: string, data: RailStroke[], minPx: number, color?: (id:
 
 /** Rail network drawn as railway: bed, sleepers and two rails — never as a road-like stroke. */
 export function createRailLinkLayers(railLinks: RailLinksTable, detail: ViewWindow | null, color?: (id: string) => [number, number, number]): LineLayer<RailStroke>[] {
-  const { bed, fine } = buildRailStrokes(railLinks, detail)
-  return [strokeLayer("rail-bed", bed, 2, color), strokeLayer("rail-detail", fine, 0, color)]
+  const { bed, fine } = baseStrokes(railLinks)
+  return [strokeLayer("rail-bed", bed, 2, color), strokeLayer("rail-detail", fine, 0, color),
+    strokeLayer("rail-sleepers", detailStrokes(railLinks, detail), 0, color)]
 }

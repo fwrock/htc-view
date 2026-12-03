@@ -1,5 +1,6 @@
 "use client"
 
+import { useSmoothLiveTick } from "./timeline/useSmoothLiveTick"
 import { useI18n } from "@/components/i18n-provider"
 
 import { useEffect, useMemo, useState } from "react"
@@ -7,7 +8,7 @@ import "maplibre-gl/dist/maplibre-gl.css"
 
 import { loadManifest } from "./data/loadManifest"
 import { loadLinks, loadNodes, loadSignals, loadStops, loadRailLinks, buildFreeSpeedLookup } from "./data/loadFrames"
-import { ApiReplayScenarioSource } from "./data/replayScenarioSource"
+import { ApiReplayScenarioSource, type ArtifactProgress } from "./data/replayScenarioSource"
 import { listBundledScenarios } from "./data/listBundledScenarios"
 import type { LinksTable, Manifest, NodesTable, RailLinksTable, StopConfig, TrafficSignalConfig } from "./types/replay"
 import { MapView, type VehicleRepresentation } from "./map/MapView"
@@ -27,12 +28,10 @@ interface StaticData {
   railLinks: RailLinksTable
 }
 
-const DEFAULT_SCENARIO_ID = "htc_hybrid_demo"
-
 /** Geometry comes from bundled artifacts or a geometry-only ETL of a mounted scenario. */
 function scenarioIdFromUrl(): string {
-  if (typeof window === "undefined") return DEFAULT_SCENARIO_ID
-  return new URLSearchParams(window.location.search).get("scenario") ?? DEFAULT_SCENARIO_ID
+  if (typeof window === "undefined") return ""
+  return new URLSearchParams(window.location.search).get("scenario") ?? ""
 }
 
 const emptyNodes: NodesTable = { length: 0, nodeId: [], lat: new Float32Array(0), lon: new Float32Array(0), hasSignal: new Int32Array(0) }
@@ -57,6 +56,8 @@ export function LiveViewer() {
   const [bundledScenarios, setBundledScenarios] = useState<string[]>([])
   const [staticData, setStaticData] = useState<StaticData | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [geometryStage, setGeometryStage] = useState<"preparing" | "downloading" | "rendering">("preparing")
+  const [geometryTransfer, setGeometryTransfer] = useState({ received: 0, total: 0, complete: 0 })
   const [representation, setRepresentation] = useState<VehicleRepresentation>("sprite")
 
   useEffect(() => {
@@ -65,6 +66,11 @@ export function LiveViewer() {
       try {
         const [status, config] = await Promise.all([getSimulationStatus(), getSimulationConfig()])
         const id = String((config.config as unknown as { id?: string } | null)?.id ?? "")
+        if (!cancelled && !scenarioId && status.apiConfigLoaded && id) {
+          setScenarioId(id)
+          setReportId(status.simulationId ?? null)
+          return
+        }
         if (!cancelled && status.simulationId && (id === scenarioId || id.startsWith(scenarioId + "-"))) {
           setReportId(status.simulationId)
           return
@@ -84,13 +90,25 @@ export function LiveViewer() {
   }, [])
 
   useEffect(() => {
-    const source = new ApiReplayScenarioSource(scenarioId, true)
+    if (!scenarioId) return
     let cancelled = false
+    const required = new Set(["manifest.json", "links.arrow", "nodes.arrow", "signals.json", "stops.json", "rail_links.arrow"])
+    const progress = new Map<string, ArtifactProgress>()
+    const source = new ApiReplayScenarioSource(scenarioId, true, update => {
+      if (cancelled || !required.has(update.file)) return
+      progress.set(update.file, update)
+      const values = [...progress.values()]
+      setGeometryTransfer({ received: values.reduce((n, p) => n + p.received, 0), total: values.reduce((n, p) => n + (p.total ?? 0), 0), complete: values.filter(p => p.complete).length })
+    })
     setStaticData(null)
     setError(null)
+    setGeometryStage("preparing")
+    setGeometryTransfer({ received: 0, total: 0, complete: 0 })
     const prepare = async () => {
-      if (await source.fetchText("manifest.json") !== null) return
       const endpoint = `/api/replay/${encodeURIComponent(scenarioId)}?mode=live`
+      const checked = await fetch(endpoint)
+      const existing = await checked.json()
+      if (checked.ok && existing.status === "ready") return
       const started = await fetch(endpoint, { method: "POST" })
       const result = await started.json()
       if (!started.ok) throw new Error(result.error ?? result.message ?? "Geometry generation failed")
@@ -103,16 +121,25 @@ export function LiveViewer() {
       }
       if (!cancelled) throw new Error("Geometry generation timed out")
     }
-    prepare().then(() => Promise.all([
+    prepare().then(() => {
+      if (cancelled) return null
+      setGeometryStage("downloading")
+      return Promise.all([
       loadManifest(source),
       loadLinks(source),
       loadNodes(source),
       loadSignals(source),
       loadStops(source),
       loadRailLinks(source),
-    ]))
-      .then(([manifest, links, nodes, signals, stops, railLinks]) => {
+    ])
+    })
+      .then(async data => {
+        if (cancelled || !data) return
+        setGeometryStage("rendering")
+        // Paint the final preparation phase before constructing the large scene.
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
         if (cancelled) return
+        const [manifest, links, nodes, signals, stops, railLinks] = data
         setStaticData({ manifest, links, nodes, signals, stops, railLinks })
       })
       .catch((e: Error) => !cancelled && setError(e.message))
@@ -129,7 +156,7 @@ export function LiveViewer() {
     { enabled: !!staticData && !!reportId, simulationId: reportId ?? undefined, railLinks: staticData?.railLinks, windowTicks: Math.max(2, (staticData?.manifest.ticksPerSecond ?? 1) * 2) }
   )
 
-  const currentTick = latestTick
+  const currentTick = useSmoothLiveTick(latestTick)
 
   const freeSpeedLookup = useMemo(
     () => (staticData ? buildFreeSpeedLookup(staticData.links) : new Map<string, number>()),
@@ -144,11 +171,42 @@ export function LiveViewer() {
     window.history.replaceState(null, "", `?${params.toString()}`)
   }
 
+  const scenarioPicker = (
+    <label className="flex flex-col gap-2 text-sm">
+      {translateText("Cenário")}
+      <select aria-label={translateText("Cenário para visualização ao vivo")}
+        className="rounded border border-border bg-background p-2 text-foreground"
+        value={scenarioId} onChange={(event) => handleScenarioChange(event.target.value)}>
+        <option value="" disabled>{translateText("Selecione um cenário")}</option>
+        {[...new Set([scenarioId, ...bundledScenarios])].filter(Boolean).map(id => <option key={id} value={id}>{id}</option>)}
+      </select>
+    </label>
+  )
+  if (!scenarioId) {
+    return <CenteredMessage><div className="flex max-w-md flex-col gap-4 text-left">
+      <h1 className="text-lg font-semibold">{translateText("Visualização ao vivo")}</h1>
+      <p>{translateText("Escolha o cenário para abrir o mapa. A conexão ao vivo acompanha a execução desse cenário.")}</p>
+      {scenarioPicker}
+    </div></CenteredMessage>
+  }
   if (error) {
-    return <CenteredMessage>{translateText("Erro ao carregar geometria do cenário \"")}{translateText(scenarioId)}&quot;: {translateText(error)}</CenteredMessage>
+    return <CenteredMessage><div className="flex max-w-md flex-col gap-4 text-left">
+      <p role="alert">{translateText("Erro ao carregar geometria do cenário")}{" "}{scenarioId}: {error}</p>
+      {scenarioPicker}
+    </div></CenteredMessage>
   }
   if (!staticData) {
-    return <CenteredMessage>{translateText("Carregando geometria do cenário \"")}{translateText(scenarioId)}&quot;…</CenteredMessage>
+    return <CenteredMessage><div role="status" className="flex max-w-lg flex-col gap-3 text-center">
+      <p>{translateText("Carregando geometria do cenário")}: {scenarioId}</p>
+      <p>{geometryStage === "preparing"
+        ? translateText("Preparando arquivos de geometria no servidor…")
+        : geometryStage === "rendering" ? translateText("Preparando visualização…")
+        : translateText("Baixando geometria: {0} de {1} MB ({2}/6 arquivos)", {
+          0: (geometryTransfer.received / 1048576).toFixed(1),
+          1: (geometryTransfer.total / 1048576).toFixed(1),
+          2: geometryTransfer.complete,
+        })}</p>
+    </div></CenteredMessage>
   }
 
   return (

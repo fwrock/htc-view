@@ -2513,5 +2513,14 @@
   "compare_report_pdf": "Génération du rapport consolidé",
   "compare_report_write": "Écriture des fichiers du rapport",
   "Comparing variant": "Variante en cours de comparaison",
-  "Compared variants": "Variantes comparées"
+  "Compared variants": "Variantes comparées",
+  "Ver live (OSM)": "Voir en direct (OSM)",
+  "Visualização ao vivo": "Vue en direct",
+  "Escolha o cenário para abrir o mapa. A conexão ao vivo acompanha a execução desse cenário.": "Choisissez un scénario pour ouvrir la carte. La connexion en direct suit l’exécution de ce scénario.",
+  "Cenário para visualização ao vivo": "Scénario pour la vue en direct",
+  "Erro ao carregar geometria do cenário": "Erreur de chargement de la géométrie du scénario",
+  "Carregando geometria do cenário": "Chargement de la géométrie du scénario",
+  "Preparando arquivos de geometria no servidor…": "Préparation des fichiers de géométrie sur le serveur…",
+  "Preparando visualização…": "Préparation de la visualisation…",
+  "Baixando geometria: {0} de {1} MB ({2}/6 arquivos)": "Téléchargement de la géométrie : {0} sur {1} Mo ({2}/6 fichiers)"
 }

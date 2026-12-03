@@ -1,5 +1,6 @@
+import { acceptsGzip, compressedArtifact } from "@/lib/replay-transfer"
 import { NextResponse } from "next/server"
-import { readFile } from "node:fs/promises"
+import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import {
   getReplayConfig,
@@ -83,20 +84,29 @@ export async function GET(
   if (!nativeRun) candidates.push(path.join(BUNDLED_DATA_DIR, scenario, file))
 
   for (const p of candidates) {
-    const buf = await readIfExists(p)
-    if (buf) {
-      const body = buf.buffer.slice(
-        buf.byteOffset,
-        buf.byteOffset + buf.byteLength
-      ) as ArrayBuffer
-      return new NextResponse(body, {
-        headers: {
-          "Content-Type": contentType(file),
-          "Cache-Control": "no-store",
-        },
-      })
+    const info = await stat(p).catch(() => null)
+    if (!info?.isFile()) continue
+    const gzip = info.size >= 1024 && acceptsGzip(req.headers.get("accept-encoding"))
+    const etag = `"${info.size}-${info.mtimeMs}-${gzip ? "gzip" : "raw"}"`
+    const headers: Record<string, string> = {
+      "Content-Type": contentType(file),
+      "Cache-Control": "private, max-age=0, must-revalidate",
+      "Vary": "Accept-Encoding",
+      "ETag": etag,
+      "X-Artifact-Uncompressed-Bytes": String(info.size),
     }
+    if (req.headers.get("if-none-match") === etag)
+      return new NextResponse(null, { status: 304, headers })
+    const raw = await readIfExists(p)
+    if (!raw) continue
+    const buf = gzip ? await compressedArtifact(`${p}:${etag}`, raw) : raw
+    if (gzip) headers["Content-Encoding"] = "gzip"
+    headers["Content-Length"] = String(buf.byteLength)
+    return new NextResponse(new Uint8Array(buf), { headers })
   }
+
+  if (["road_network.json", "placements.json"].includes(file))
+    return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } })
 
   return NextResponse.json(
     { error: "artifact not found", scenario, file },

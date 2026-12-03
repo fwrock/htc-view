@@ -1,5 +1,6 @@
 "use client"
 
+import { liveMapHref } from "@/lib/live-navigation"
 import { useI18n } from "@/components/i18n-provider"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -424,6 +425,7 @@ export default function SimulatorPage() {
     try {
       const res = await getSimulationConfig()
       setConfigJson(res.config ? JSON.stringify(res.config, null, 2) : "{}")
+      setActiveScenario(res.config?.id ?? null)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -637,6 +639,12 @@ export default function SimulatorPage() {
   const canStop =
     simStatus === "Running" || simStatus === "Paused" || simStatus === "Loading"
 
+  const liveHref = liveMapHref({
+    loadedScenario: status?.apiConfigLoaded ? activeScenario : null,
+    selectedScenario: scenarioRef,
+    simulationId: status?.apiConfigLoaded ? status.simulationId : null,
+  })
+
   const tickPct = status?.progressRatio ?? 0
 
   const overrideCount = settings.filter((x) => x.source === "api_override").length
@@ -710,21 +718,28 @@ export default function SimulatorPage() {
   return (
     <div className="flex flex-col gap-5 p-6">
       {/* Page header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-heading text-xl font-semibold tracking-tight">{translateText("Hyperbolic Time Chamber")}</h1>
           <p className="mt-0.5 text-xs text-muted-foreground">{translateText("Gerenciamento do simulador")}</p>
         </div>
-        <button
-          onClick={fetchAll}
-          className="flex items-center gap-1.5 rounded-sm border border-border px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-ring hover:text-foreground"
-        >
-          <RotateCcw
-            className={cn(
-              "size-3",
-              actionLoading === "refresh" && "animate-spin"
-            )}
-          />{translateText("Refresh")}</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild size="sm" variant="outline">
+            <Link target="_blank" rel="noopener noreferrer" href={liveHref}>
+              <Activity className="size-3.5" />{translateText("Ver live (OSM)")}
+            </Link>
+          </Button>
+          <button
+            onClick={fetchAll}
+            className="flex items-center gap-1.5 rounded-sm border border-border px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-ring hover:text-foreground"
+          >
+            <RotateCcw
+              className={cn(
+                "size-3",
+                actionLoading === "refresh" && "animate-spin"
+              )}
+            />{translateText("Refresh")}</button>
+        </div>
       </div>
 
       {/* Engine: which running HTC this page controls (registry: Locais → Engines) */}
@@ -981,13 +996,7 @@ export default function SimulatorPage() {
             <Button size="sm" variant="ghost" onClick={() => setConfirmReset(false)}>{translateText("Cancelar")}</Button>
           </div>}
 
-          {(activeScenario || scenarioRef) && (
-            <Button asChild size="sm" variant="outline">
-              <Link target="_blank" href={`/simulator/live?scenario=${encodeURIComponent(activeScenario || scenarioRef.slice(scenarioRef.indexOf(":")+1))}&background=osm${activeScenario && status?.simulationId ? `&simulationId=${encodeURIComponent(status.simulationId)}` : ""}`}>
-                <Activity className="size-3.5" />{translateText("Abrir visualização no mapa (OSM)")}
-              </Link>
-            </Button>
-          )}
+
 
           <Button asChild size="sm" variant="outline">
             <Link

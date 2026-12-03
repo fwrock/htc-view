@@ -4,7 +4,7 @@ import { nodeColor, buildNodePalette, allPlacementNodes, indexPlacements, placem
 import { colorBuffer, tintBinaryLayer } from "./colorLayers"
 
 import { useI18n } from "@/components/i18n-provider"
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { DeckGL } from "@deck.gl/react"
 import { WebMercatorViewport, type PickingInfo } from "@deck.gl/core"
 import MapGL, { AttributionControl } from "react-map-gl/maplibre"
@@ -42,7 +42,7 @@ import {
 import { createStopSpriteLayer } from "./layers/stopSpriteLayer"
 import { createRailLinkLayers } from "./layers/railLinkLayer"
 import { buildLaneMarks, createLaneLayer, snapWindow } from "./layers/laneLayer"
-import { computeVehiclePositions } from "./layers/vehicleScatterLayer"
+import { workerVehiclePositions } from "./workerVehiclePositions"
 import { createVehicleSpriteLayer } from "./layers/vehicleSpriteLayer"
 import { createVehicleIconLayer } from "./layers/vehicleIconLayer"
 import {
@@ -63,6 +63,8 @@ import type { LiveTransitStore } from "../live/liveTransitStore"
 import type { LiveConnectionState } from "../types/live"
 import { useVehicleWorker } from "../data/useVehicleWorker"
 import type { Bounds } from "../workers/spatialGrid"
+
+const EMPTY_SPEEDS = new Map<string, number>()
 
 export type VehicleRepresentation = "circle" | "sprite" | "shape"
 
@@ -138,8 +140,10 @@ export function MapView({
   const placementIndex = useMemo(() => indexPlacements(segments.placements), [segments.placements])
   const hosts = useMemo(() => new Map([...placementIndex.keys()].map(id => [id, placementAt(placementIndex, id, currentTick)])), [placementIndex, currentTick])
   const nodePalette = useMemo(() => buildNodePalette(allPlacementNodes(placementIndex)), [placementIndex])
-  const hostColor = (id: string) => nodeColor(hosts.get(id), nodePalette)
-  const velocities = useMemo(() => linkColor === "velocity" ? linkSpeeds(segments, currentTick) : new Map<string, number>(), [segments, currentTick, linkColor])
+  const hostColor = useCallback((id: string) => nodeColor(hosts.get(id), nodePalette), [hosts, nodePalette])
+  const actorHostColor = actorColor === "node" ? hostColor : undefined
+  const linkHostColor = linkColor === "node" ? hostColor : undefined
+  const velocities = useMemo(() => linkColor === "velocity" ? linkSpeeds(segments, currentTick) : EMPTY_SPEEDS, [segments, currentTick, linkColor])
   const [hover, setHover] = useState<Hover | null>(null)
   const [selected, setSelected] = useState<Selected | null>(null)
   const [background, setBackground] = useState<"auto" | "osm" | "none">(() => {
@@ -152,9 +156,10 @@ export function MapView({
     [segments, sidewalkNetwork]
   )
   const displaySegments = walkingScene.segments
+  const baseRoads = useMemo(() => roadLookup(links), [links])
   const roads = useMemo(
-    () => new Map([...roadLookup(links), ...walkingScene.paths]),
-    [links, walkingScene.paths]
+    () => walkingScene.paths.size ? new Map([...baseRoads, ...walkingScene.paths]) : baseRoads,
+    [baseRoads, walkingScene.paths]
   )
   const selectedWayId =
     selected?.kind === "link" ? selected.link.osm?.osmWayId : undefined
@@ -212,18 +217,13 @@ export function MapView({
   )
   const aggregate = actorColor !== "node" && shouldAggregate(viewState.zoom)
 
-  // Binary + worker path — used for "circle" (the scale-oriented representation) and the
-  // congestion heatmap. SVG/shape stay on the plain JS-object path (computeVehiclePositions)
-  // below: at the vehicle counts where those are actually legible on screen, that path is
-  // simple and fast enough, and rendering millions of overlapping icons isn't visually
-  // meaningful anyway — see docs/KNOWN_GAPS.md.
-  const useBinaryPath =
-    representation === "circle" || (aggregate && !hasEmissions)
+  // Every representation shares worker-side interpolation and viewport culling.
+  const useBinaryPath = !(aggregate && hasEmissions) && (representation === "circle" || aggregate)
   const rawWorkerFrame = useVehicleWorker(
     displaySegments,
     freeSpeedLookup,
     currentTick,
-    useBinaryPath ? bounds : null,
+    bounds,
     roads,
     laneCounts
   )
@@ -236,9 +236,9 @@ export function MapView({
   const workerFrame = useMemo(() => {
     if (!rawWorkerFrame || actorColor !== "node") return rawWorkerFrame
     const colors = new Uint8Array(rawWorkerFrame.count * 3)
-    for (let i = 0; i < rawWorkerFrame.count; i++) colors.set(nodeColor(hosts.get(displaySegments.vehicleId[rawWorkerFrame.segmentIndices[i]!]!), nodePalette), i * 3)
+    for (let i = 0; i < rawWorkerFrame.count; i++) colors.set(nodeColor(hosts.get(rawWorkerFrame.segments.vehicleId[rawWorkerFrame.segmentIndices[i]!]!), nodePalette), i * 3)
     return { ...rawWorkerFrame, colors }
-  }, [rawWorkerFrame, actorColor, hosts, displaySegments, nodePalette])
+  }, [rawWorkerFrame, actorColor, hosts, nodePalette])
   const linkPositions = useMemo(() => buildPositionBuffers(links), [links])
   const linkLayer = useMemo(
     () =>
@@ -265,10 +265,10 @@ export function MapView({
     [nodes, links, signals]
   )
   const signalSpriteLayer = useMemo(
-    () => createSignalSpriteLayer(signalMarkers, currentTick, actorColor === "node" ? hostColor : undefined),
-    [signalMarkers, currentTick, actorColor, hosts]
+    () => createSignalSpriteLayer(signalMarkers, currentTick, actorHostColor),
+    [signalMarkers, currentTick, actorHostColor]
   )
-  const stopSpriteLayer = useMemo(() => createStopSpriteLayer(stops, actorColor === "node" ? hostColor : undefined), [stops, actorColor, hosts])
+  const stopSpriteLayer = useMemo(() => createStopSpriteLayer(stops, actorHostColor), [stops, actorHostColor])
   // Lane markings and rail sleepers are centimetres wide: build them only when zoomed in,
   // and only for the tiles around the camera (rebuilt when the camera crosses a tile edge).
   const detailZoom = viewState.zoom >= 16.5
@@ -302,9 +302,9 @@ export function MapView({
     [links, detailKey]
   )
   const railLinkLayers = useMemo(
-    () => createRailLinkLayers(railLinks, detail?.window ?? null, linkColor === "node" ? hostColor : linkColor === "velocity" ? id => linkVelocityColor(velocities.get(id), freeSpeedLookup.get(id) ?? 0) : undefined),
+    () => createRailLinkLayers(railLinks, detail?.window ?? null, linkHostColor ?? (linkColor === "velocity" ? id => linkVelocityColor(velocities.get(id), freeSpeedLookup.get(id) ?? 0) : undefined)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [railLinks, detailKey, linkColor, hosts, velocities, freeSpeedLookup]
+    [railLinks, detailKey, linkHostColor, linkColor, velocities, freeSpeedLookup]
   )
 
   // A signal can list more than one node (rare — most control a single intersection), so this
@@ -318,27 +318,11 @@ export function MapView({
   }, [signals])
 
   const vehiclePositions = useMemo(
-    () =>
-      useBinaryPath
-        ? []
-        : computeVehiclePositions(
-            displaySegments,
-            currentTick,
-            freeSpeedLookup,
-            roads,
-            laneCounts
-          ),
-    [
-      displaySegments,
-      currentTick,
-      freeSpeedLookup,
-      useBinaryPath,
-      roads,
-      laneCounts,
-    ]
+    () => !useBinaryPath && rawWorkerFrame ? workerVehiclePositions(rawWorkerFrame, freeSpeedLookup) : [],
+    [rawWorkerFrame, freeSpeedLookup, useBinaryPath]
   )
 
-  const vehicleLayers = aggregate
+  const vehicleLayers = useMemo(() => aggregate
     ? hasEmissions
       ? [createEmissionHeatmapLayer(vehiclePositions, emissionKind)]
       : workerFrame
@@ -349,8 +333,8 @@ export function MapView({
         ? [createVehicleBinaryScatterLayer(workerFrame)]
         : []
       : representation === "sprite"
-        ? [createVehicleSpriteLayer(vehiclePositions, actorColor === "node" ? d => hostColor(d.vehicleId) : undefined)]
-        : [createVehicleIconLayer(vehiclePositions, actorColor === "node" ? d => hostColor(d.vehicleId) : undefined)]
+        ? [createVehicleSpriteLayer(vehiclePositions, actorHostColor ? d => actorHostColor(d.vehicleId) : undefined)]
+        : [createVehicleIconLayer(vehiclePositions, actorHostColor ? d => actorHostColor(d.vehicleId) : undefined)], [aggregate, hasEmissions, emissionKind, vehiclePositions, workerFrame, representation, actorHostColor])
 
   const layers = [
     linkLayer,
@@ -363,14 +347,16 @@ export function MapView({
     signalSpriteLayer,
   ]
 
-  const displayLayers = layers.map(layer => {
-    if (!layer) return layer
+  const coloredLinkLayer = useMemo(() => {
+    const layer = linkLayer
     if (layer.id === "links" && linkColor !== "default")
-      return tintBinaryLayer(layer, colorBuffer(links.linkId, id => linkColor === "node" ? hostColor(id) : linkVelocityColor(velocities.get(id), freeSpeedLookup.get(id) ?? 0), selected?.kind === "link" ? selected.link.linkId : undefined), "getColor")
-    if (layer.id === "nodes" && actorColor === "node")
-      return tintBinaryLayer(layer, colorBuffer(nodes.nodeId, hostColor, selected?.kind === "node" ? selected.node.nodeId : undefined), "getFillColor")
+      return tintBinaryLayer(layer, colorBuffer(links.linkId, id => linkColor === "node" ? linkHostColor!(id) : linkVelocityColor(velocities.get(id), freeSpeedLookup.get(id) ?? 0), selected?.kind === "link" ? selected.link.linkId : undefined), "getColor")
     return layer
-  })
+  }, [linkLayer, linkColor, links.linkId, linkHostColor, velocities, freeSpeedLookup, selected])
+  const coloredNodeLayer = useMemo(() => actorColor === "node"
+    ? tintBinaryLayer(nodeLayer, colorBuffer(nodes.nodeId, actorHostColor!, selected?.kind === "node" ? selected.node.nodeId : undefined), "getFillColor")
+    : nodeLayer, [nodeLayer, actorColor, nodes.nodeId, actorHostColor, selected])
+  const displayLayers = layers.map(layer => layer === linkLayer ? coloredLinkLayer : layer === nodeLayer ? coloredNodeLayer : layer)
 
   // Binary-data layers don't carry a per-item JS object for deck.gl to hand back on pick —
   // only `info.index`, resolved into a plain info object on demand here (hover/click are rare,

@@ -80,6 +80,7 @@ export interface StatusResponse {
 }
 
 export interface SimulationConfig {
+  id?: string
   name: string
   description?: string
   startTick?: number

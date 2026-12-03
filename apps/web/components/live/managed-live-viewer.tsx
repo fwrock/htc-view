@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { MapView, type VehicleRepresentation } from "./map/MapView"
 import { SpeedLegend } from "./map/SpeedLegend"
+import { useSmoothLiveTick } from "./timeline/useSmoothLiveTick"
 import { useLiveSegments } from "./live/useLiveSegments"
 import { buildFreeSpeedLookup } from "./data/loadFrames"
 import {
@@ -174,7 +175,7 @@ function ReadyLiveMap({
     descriptor.readiness_token,
     descriptor.geometry_sha256,
   ])
-  const currentTick = live.latestTick
+  const currentTick = useSmoothLiveTick(live.latestTick)
   const speeds = useMemo(
     () => buildFreeSpeedLookup(geometry.links),
     [geometry.links]

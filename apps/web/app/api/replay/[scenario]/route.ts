@@ -106,7 +106,10 @@ export async function GET(
   }
   try {
     const manifest = JSON.parse(
-      await readFile(path.join(outDir, "manifest.json"), "utf8")
+      await readFile(path.join(outDir, "manifest.json"), "utf8").catch(error => {
+        if (nativeRun || error.code !== "ENOENT") throw error
+        return readFile(path.join(process.cwd(), "public", "data", scenario, "manifest.json"), "utf8")
+      })
     )
     if (descriptor && !nativeReplayManifestMatches(manifest, descriptor)) {
       throw new Error("Replay is not bound to the selected native run")

@@ -1,3 +1,4 @@
+import { visibleLinkIndices } from "../linkSpatialIndex"
 import { PathLayer } from "@deck.gl/layers"
 import type { LinksTable } from "../../types/replay"
 import { offsetPolyline, type LonLat } from "../laneGeometry"
@@ -22,7 +23,7 @@ export function buildSidewalks(
   connectors: LonLat[][] = []
 ): Sidewalk[] {
   const data: Sidewalk[] = []
-  for (let i = 0; i < links.length; i++) {
+  for (const i of visibleLinkIndices(links, window)) {
     const sidewalk = linkSidewalk(links, i)
     if (!sidewalk.enabled) continue
     const coordinates = roadCoordinates(links, i)

@@ -1,30 +1,32 @@
 import { useEffect, useRef, useState } from "react"
 import type { SegmentsTable } from "../types/replay"
-import {
-  buildSegmentBuffers,
-  segmentBufferTransferList,
-} from "../workers/segmentBuffers"
 import type { Bounds } from "../workers/spatialGrid"
 import type { IndexedRoad } from "../map/roadGeometry"
+import { SceneQueue } from "../workers/sceneQueue"
 
 export interface WorkerFrame {
   segmentIndices: Uint32Array
   count: number
   positions: Float32Array
+  angles: Float32Array
+  lanes: Float32Array
   colors: Uint8Array
   weights: Float32Array
   truncated: boolean
-  /** Monotonic counter, bumped on every accepted frame — a stable `updateTriggers` value for
-   * deck.gl layers, since the typed arrays themselves are always fresh objects each frame. */
   version: number
+  /** Metadata paired with this frame while the next live snapshot is indexing. */
+  segments: SegmentsTable
+}
+type FrameRequest = { currentTick: number; bounds: Bounds }
+type Dataset = {
+  segments: SegmentsTable
+  freeSpeedLookup: Map<string, number>
+  roads?: Map<string, IndexedRoad>
+  laneCounts?: Map<string, number>
 }
 
-/** Drives the vehicle-position Web Worker: (re)builds it whenever the dataset changes, and
- * requests one frame per `currentTick`/`bounds` change — skipping the request if the worker
- * is still computing the previous one (adaptive frame rate under heavy load rather than
- * queueing up stale work) and discarding any response that arrives after a newer request has
- * already been sent (a slow response to an old tick must never overwrite a newer one).
- */
+/** Persistent worker shared by all representations. Camera requests and live
+ * snapshots coalesce; buffer construction and indexing run off the UI thread. */
 export function useVehicleWorker(
   segments: SegmentsTable,
   freeSpeedLookup: Map<string, number>,
@@ -33,78 +35,79 @@ export function useVehicleWorker(
   roads?: Map<string, IndexedRoad>,
   laneCounts?: Map<string, number>
 ): WorkerFrame | null {
-  const workerRef = useRef<Worker | null>(null)
-  const readyRef = useRef(false)
-  const busyRef = useRef(false)
-  const nextRequestId = useRef(0)
-  const latestRequestId = useRef(0)
-  const [frame, setFrame] = useState<WorkerFrame | null>(null)
+  const queueRef = useRef<SceneQueue<Dataset, FrameRequest> | null>(null)
+  const revision = useRef(0)
+  const source = useRef(segments)
   const frameVersion = useRef(0)
-  // Bumped when the worker finishes indexing the dataset — nothing else changes at that
-  // moment, so without this the frame-request effect below (keyed on tick/bounds) would
-  // never re-run to send the very first request once `readyRef` flips true.
-  const [readyVersion, setReadyVersion] = useState(0)
-
+  const requestId = useRef(0)
+  const [frame, setFrame] = useState<WorkerFrame | null>(null)
   useEffect(() => {
-    readyRef.current = false
-    busyRef.current = false
-    setFrame(null)
-
     const worker = new Worker(
       new URL("../workers/vehicleWorker.ts", import.meta.url),
       { type: "module" }
     )
-    workerRef.current = worker
-
-    worker.onmessage = (event: MessageEvent) => {
-      const msg = event.data
-      if (msg.type === "ready") {
-        readyRef.current = true
-        setReadyVersion((v) => v + 1)
-      } else if (msg.type === "frame") {
-        busyRef.current = false
-        if (msg.requestId !== latestRequestId.current) return // superseded by a newer request
-        frameVersion.current += 1
-        setFrame({
-          count: msg.count,
-          positions: msg.positions,
-          colors: msg.colors,
-          segmentIndices: msg.segmentIndices,
-          weights: msg.weights,
-          truncated: msg.truncated,
-          version: frameVersion.current,
+    let lastConfiguration: Dataset | undefined
+    const queue = new SceneQueue<Dataset, FrameRequest>(
+      (dataset) => {
+        source.current = dataset.segments
+        if (
+          !lastConfiguration ||
+          lastConfiguration.freeSpeedLookup !== dataset.freeSpeedLookup ||
+          lastConfiguration.roads !== dataset.roads ||
+          lastConfiguration.laneCounts !== dataset.laneCounts
+        ) {
+          worker.postMessage({
+            type: "configure",
+            configuration: {
+              freeSpeedLookup: dataset.freeSpeedLookup,
+              roads: dataset.roads,
+              laneCounts: dataset.laneCounts,
+            },
+          })
+        }
+        lastConfiguration = dataset
+        worker.postMessage({
+          type: "init",
+          datasetVersion: ++revision.current,
+          segments: dataset.segments,
+        })
+      },
+      (request) => {
+        worker.postMessage({
+          type: "frame",
+          requestId: ++requestId.current,
+          ...request,
         })
       }
+    )
+    queueRef.current = queue
+    worker.onmessage = ({ data: msg }: MessageEvent) => {
+      if (msg.datasetVersion !== revision.current) return
+      if (msg.type === "ready") queue.completeInit()
+      else if (msg.type === "frame") {
+        setFrame({
+          ...msg,
+          version: ++frameVersion.current,
+          segments: source.current,
+        })
+        queue.completeFrame()
+      }
     }
-
-    const buffers = buildSegmentBuffers(
+    return () => {
+      worker.terminate()
+      queueRef.current = null
+    }
+  }, [])
+  useEffect(() => {
+    queueRef.current?.updateDataset({
       segments,
       freeSpeedLookup,
       roads,
-      laneCounts
-    )
-    worker.postMessage(
-      { type: "init", buffers },
-      segmentBufferTransferList(buffers)
-    )
-
-    return () => {
-      worker.terminate()
-      workerRef.current = null
-    }
-    // Rebuilding is keyed on the dataset only — tick/bounds changes are handled by the
-    // second effect below, not by tearing down and recreating the worker.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      laneCounts,
+    })
   }, [segments, freeSpeedLookup, roads, laneCounts])
-
   useEffect(() => {
-    const worker = workerRef.current
-    if (!worker || !readyRef.current || !bounds || busyRef.current) return
-    busyRef.current = true
-    const requestId = ++nextRequestId.current
-    latestRequestId.current = requestId
-    worker.postMessage({ type: "frame", requestId, currentTick, bounds })
-  }, [currentTick, bounds, readyVersion])
-
+    if (bounds) queueRef.current?.updateFrame({ currentTick, bounds })
+  }, [currentTick, bounds, segments, freeSpeedLookup, roads, laneCounts])
   return frame
 }

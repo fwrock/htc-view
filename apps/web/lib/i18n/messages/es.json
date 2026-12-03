@@ -2513,5 +2513,14 @@
   "compare_report_pdf": "Generando informe consolidado",
   "compare_report_write": "Guardando archivos del informe",
   "Comparing variant": "Comparando variante",
-  "Compared variants": "Variantes comparadas"
+  "Compared variants": "Variantes comparadas",
+  "Ver live (OSM)": "Ver en vivo (OSM)",
+  "Visualização ao vivo": "Visualización en vivo",
+  "Escolha o cenário para abrir o mapa. A conexão ao vivo acompanha a execução desse cenário.": "Elija un escenario para abrir el mapa. La conexión en vivo sigue la ejecución de ese escenario.",
+  "Cenário para visualização ao vivo": "Escenario para visualización en vivo",
+  "Erro ao carregar geometria do cenário": "Error al cargar la geometría del escenario",
+  "Carregando geometria do cenário": "Cargando geometría del escenario",
+  "Preparando arquivos de geometria no servidor…": "Preparando archivos de geometría en el servidor…",
+  "Preparando visualização…": "Preparando visualización…",
+  "Baixando geometria: {0} de {1} MB ({2}/6 arquivos)": "Descargando geometría: {0} de {1} MB ({2}/6 archivos)"
 }

@@ -88,6 +88,7 @@ export function useLiveSegments(
   const [connectionState, setConnectionState] =
     useState<LiveConnectionState>("connecting")
 
+  const dirtyStore = useRef<LiveSegmentStore | null>(null)
   const readyRef = useRef(options.onReady)
   useEffect(() => {
     readyRef.current = options.onReady
@@ -115,6 +116,7 @@ export function useLiveSegments(
           if (!frame) return
           if ("type" in frame) readyRef.current?.(frame as StreamReady)
           else {
+            dirtyStore.current = store
             store.ingest(frame as LiveEnvelope)
             transit?.ingest(frame as LiveEnvelope)
           }
@@ -148,6 +150,8 @@ export function useLiveSegments(
   useEffect(() => {
     if (!store) return
     const interval = setInterval(() => {
+      if (dirtyStore.current !== store) return
+      dirtyStore.current = null
       setSnapshot({
         store,
         segments: store.snapshot(),

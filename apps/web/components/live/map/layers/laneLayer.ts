@@ -1,3 +1,4 @@
+import { visibleLinkIndices } from "../linkSpatialIndex"
 import { LineLayer } from "@deck.gl/layers"
 import type { LinksTable } from "../../types/replay"
 import { laneMarkings, type Segment } from "../laneGeometry"
@@ -27,7 +28,7 @@ const DIVIDER: [number, number, number, number] = [250, 250, 250, 235]
  * whole city. */
 export function buildLaneMarks(links: LinksTable, window: ViewWindow): Mark[] {
   const marks: Mark[] = []
-  for (let i = 0; i < links.length; i++) {
+  for (const i of visibleLinkIndices(links, window)) {
     const road = links.roadNetwork?.links[links.linkId[i]!]
     const coords = road?.coordinates ?? [[links.lon0[i]!, links.lat0[i]!], [links.lon1[i]!, links.lat1[i]!]]
     if (!touchesWindow(coords, window)) continue
