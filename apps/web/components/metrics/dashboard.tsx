@@ -2,6 +2,8 @@
 
 import { BalanceComparison } from "./balance-comparison"
 import { ExecutionTimings } from "./execution-timings"
+import { DisruptionMetrics, useDisruptionReports } from "./disruption-metrics"
+import type { DisruptionReport } from "@/lib/disruption-reports"
 import { timeWarpSummary } from "@/lib/time-warp-metrics"
 import { useI18n } from "@/components/i18n-provider"
 
@@ -32,7 +34,7 @@ import {
 import { collectReportPanelData, prepareReportPanels, exportVectorReport, exportAll, type ExportMeta } from "@/lib/metrics-export"
 import { BarList, Distribution, Empty, ExportContext, LineChart, Matrix, Meter, Panel, Stat } from "./charts"
 
-type SectionId = "compare" | "timings" | "overview" | "actors" | "timewarp" | "trips" | "people" | "routing" | "load" | "managers" | "jvm" | "nodes" | "explorer"
+type SectionId = "compare" | "disruptions" | "timings" | "overview" | "actors" | "timewarp" | "trips" | "people" | "routing" | "load" | "managers" | "jvm" | "nodes" | "explorer"
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "compare", label: "Strategy comparison" },
   { id: "overview", label: "Visão geral" },
@@ -40,6 +42,7 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "actors", label: "Atores e mensagens" },
   { id: "timewarp", label: "Time Warp" },
   { id: "trips", label: "Viagens e vias" },
+  { id: "disruptions", label: "Incidents" },
   { id: "people", label: "Pessoas e transporte" },
   { id: "routing", label: "Roteamento" },
   { id: "load", label: "Carga e relatórios" },
@@ -687,6 +690,9 @@ export function MetricsDashboard() {
   useEffect(() => () => exportAbort.current?.abort(), [])
   const [exportProgress, setExportProgress] = useState("")
   const [exportSnapshot, setExportSnapshot] = useState<MetricsStore | null>(null)
+  const disruptions = useDisruptionReports()
+  const [exportDisruption, setExportDisruption] = useState<DisruptionReport | null>(null)
+  const activeDisruption = busy ? exportDisruption : disruptions.report
   const activeStore = exportSnapshot ?? store
 
   const since = activeStore && Number(windowMs) ? activeStore.ts - Number(windowMs) : undefined
@@ -694,6 +700,10 @@ export function MetricsDashboard() {
   const meta: ExportMeta = { locale, source: store?.url ?? "", windowLabel: windowMs === "0" ? translateText("todo o histórico coletado") : translateText("últimos {0}", { 0: translateText(windowLabel) }), generatedAt: store?.ts ?? 0, section: SECTIONS.find((s) => s.id === section)?.label }
 
   async function report(all: boolean, format: "pdf" | "zip" = "pdf") {
+    if ((all || section === "disruptions") && disruptions.loading) {
+      setExportError(translateText("Wait for the incident comparison to finish loading before exporting."))
+      return
+    }
     setBusy(format === "zip" ? "zip" : all ? "pdf-all" : "pdf")
     setExportError(null)
     const original = section
@@ -701,7 +711,7 @@ export function MetricsDashboard() {
     exportAbort.current = controller
     const snapshot = store ? { ...store, history: new Map([...store.history].map(([key, value]) => [key, { ...value, points: value.points.slice() }])) } : null
     try {
-      flushSync(() => setExportSnapshot(snapshot))
+      flushSync(() => { setExportSnapshot(snapshot); setExportDisruption(disruptions.report) })
       const ids = all ? SECTIONS.filter((x) => x.id !== "explorer").map((x) => x.id) : [section]
       const collected = await collectReportSections(ids, async (id) => {
         // Commit every section unconditionally; comparing to the original tab
@@ -719,12 +729,21 @@ export function MetricsDashboard() {
         progress: (index, total) => setExportProgress(`${translateText("Preparing report tables")} · ${index}/${total}`),
       })
       setExportProgress(translateText("Generating report files"))
-      await exportVectorReport(panels, { ...meta, section: all ? ids.map(id => translateText(SECTIONS.find(item => item.id === id)!.label)).join(" / ") : meta.section }, format, controller.signal)
+      const historical = disruptions.report
+      const includesHistorical = historical && (all || section === "disruptions")
+      const reportMeta = includesHistorical ? {
+        ...meta,
+        source: `${all ? `${meta.source} | ` : ""}Parquet · ${historical.id} · ${historical.reference.execution.simulationId} / ${historical.incident.execution.simulationId}`,
+        windowLabel: all ? `${meta.windowLabel} | ${translateText("Complete recorded executions")}` : translateText("Complete recorded executions"),
+        generatedAt: Date.now(),
+      } : meta
+      await exportVectorReport(panels, { ...reportMeta, section: all ? ids.map(id => translateText(SECTIONS.find(item => item.id === id)!.label)).join(" / ") : meta.section }, format, controller.signal)
     } catch (e) {
       if (!controller.signal.aborted) setExportError((e as Error).message)
     } finally {
       exportAbort.current = null
       setExportSnapshot(null)
+      setExportDisruption(null)
       setExportProgress("")
       setSection(original)
       setBusy(null)
@@ -733,7 +752,7 @@ export function MetricsDashboard() {
 
   const ctx: Ctx | null = activeStore ? { store: activeStore, since } : null
   // Only the open section is rendered, as a component (its hooks stay stable across renders).
-  const content = section === "compare" ? <BalanceComparison /> : ctx ? (
+  const content = section === "compare" ? <BalanceComparison /> : section === "disruptions" ? <DisruptionMetrics state={disruptions} report={activeDisruption} store={activeStore} since={since} frozen={busy !== null} liveMeta={meta} /> : ctx ? (
     section === "timings" ? <ExecutionTimings store={ctx.store} />
     : section === "overview" ? <Overview {...ctx} />
     : section === "actors" ? <Actors {...ctx} />
@@ -767,9 +786,9 @@ export function MetricsDashboard() {
                 <Button size="sm" variant="outline" onClick={() => exportAll(store, "json")}><Download className="size-3.5" />{translateText(" Tudo (JSON)")}</Button>
               </>
             )}
-            <Button size="sm" variant="outline" disabled={!store || busy !== null} onClick={() => void report(true, "zip")}>{busy === "zip" ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}{translateText("Report files (ZIP)")}</Button>
-            <Button size="sm" disabled={!store || busy !== null} onClick={() => void report(false)}>{busy === "pdf" ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}{translateText(" PDF da seção")}</Button>
-            <Button size="sm" variant="outline" disabled={!store || busy !== null} onClick={() => void report(true)}>{busy === "pdf-all" ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}{translateText(" PDF completo")}</Button>
+            <Button size="sm" variant="outline" disabled={(!store && !disruptions.report) || busy !== null || disruptions.loading} onClick={() => void report(true, "zip")}>{busy === "zip" ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}{translateText("Report files (ZIP)")}</Button>
+            <Button size="sm" disabled={(!store && !(section === "disruptions" && disruptions.report)) || busy !== null || (section === "disruptions" && disruptions.loading)} onClick={() => void report(false)}>{busy === "pdf" ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}{translateText(" PDF da seção")}</Button>
+            <Button size="sm" variant="outline" disabled={(!store && !disruptions.report) || busy !== null || disruptions.loading} onClick={() => void report(true)}>{busy === "pdf-all" ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}{translateText(" PDF completo")}</Button>
           </span>
         </div>
         {busy && <div role="status" aria-live="polite" className="flex items-center gap-3 text-xs">
@@ -813,8 +832,8 @@ export function MetricsDashboard() {
           ))}
         </div>
 
-        <div ref={body} className={cn("flex flex-col gap-3", error && store && section !== "compare" && "opacity-50")}>
-          {!store && !error && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />{translateText(" Lendo métricas…")}</p>}
+        <div ref={body} className={cn("flex flex-col gap-3", error && store && section !== "compare" && section !== "disruptions" && "opacity-50")}>
+          {!store && !error && section !== "disruptions" && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />{translateText(" Lendo métricas…")}</p>}
           {translateText(content)}
         </div>
       </div>

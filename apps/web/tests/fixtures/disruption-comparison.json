@@ -1,0 +1,258 @@
+{
+  "id": "toulouse-car-walk-20261203",
+  "status": "completed",
+  "checkedAt": "2026-12-03T08:58:51.324796+00:00",
+  "cohort": {
+    "source": "tl_1pct_meso",
+    "persons": 15130,
+    "cars": 11516,
+    "seed": 42,
+    "horizonTicks": 86400,
+    "secondsPerTick": 1,
+    "scope": "Restricted Car/Walk subset, not the complete multimodal 1% population."
+  },
+  "controls": {
+    "sameRuntimeSettings": true,
+    "sameNodeResources": true,
+    "configurationAndDemandAudit": "Paired configuration and demand fingerprints match; only the declared Link files differ."
+  },
+  "reference": {
+    "execution": {
+      "simulationId": "3218ae61-f469-4f1e-b4c5-1fa2a1506d1d",
+      "wallSeconds": 717.852,
+      "imageTag": "platform-2026.12.03-htc-3.16.0-disruptions",
+      "failedSamples": 0,
+      "storageErrors": 0,
+      "outcome": "completed",
+      "finalStatus": {
+        "status": "Stopped",
+        "currentTick": 86400,
+        "progressRatio": 1
+      }
+    },
+    "summary": {
+      "completedTrips": 55930,
+      "completedSchedules": 14952,
+      "affectedPersonCount": 0,
+      "uncompletedStartedTripCount": 178,
+      "horizonTripInfoReportCount": 43,
+      "eventCounts": {
+        "actor_placement": 1591271,
+        "person_activity_start": 70371,
+        "person_trip_started": 56108,
+        "person_walking_start": 13598,
+        "person_walking_completed": 13463,
+        "person_trip_metrics": 55930,
+        "person_leg_metrics": 55930,
+        "vehicle_link_flow": 6649157,
+        "person_trip_completed": 42467,
+        "journey_started": 42510,
+        "route_planned": 42510,
+        "enter_link": 3324600,
+        "leave_link": 3324557,
+        "journey_completed": 42510,
+        "vehicle_event_count": 42467,
+        "sumo_tripinfo": 42510,
+        "person_schedule_truncated": 689,
+        "person_schedule_complete": 14952,
+        "execution_timing_summary": 18
+      },
+      "personDecisionCounts": {},
+      "personDecisionReasons": {},
+      "teleportOrVaporization": []
+    }
+  },
+  "incident": {
+    "execution": {
+      "simulationId": "ffeb02d3-0d2a-4183-9ab1-838c0f8dceeb",
+      "wallSeconds": 733.62,
+      "imageTag": "platform-2026.12.03-htc-3.16.0-disruptions",
+      "failedSamples": 0,
+      "storageErrors": 0,
+      "outcome": "completed",
+      "finalStatus": {
+        "status": "Stopped",
+        "currentTick": 86400,
+        "progressRatio": 1
+      }
+    },
+    "summary": {
+      "completedTrips": 55930,
+      "completedSchedules": 14952,
+      "affectedPersonCount": 141,
+      "uncompletedStartedTripCount": 178,
+      "horizonTripInfoReportCount": 43,
+      "eventCounts": {
+        "actor_placement": 1591271,
+        "person_activity_start": 70371,
+        "person_trip_started": 56108,
+        "person_walking_start": 13598,
+        "person_walking_completed": 13463,
+        "person_trip_metrics": 55930,
+        "person_leg_metrics": 55930,
+        "journey_started": 42628,
+        "route_planned": 42628,
+        "vehicle_link_flow": 6651261,
+        "enter_link": 3325652,
+        "leave_link": 3325609,
+        "journey_completed": 44134,
+        "vehicle_event_count": 44091,
+        "sumo_tripinfo": 44134,
+        "person_trip_completed": 42467,
+        "link_disruption_changed": 6,
+        "person_disruption_observed": 118,
+        "person_journey_interrupted": 1624,
+        "person_disruption_journey_started": 1624,
+        "link_entry_offer": 67,
+        "person_entry_decision": 67,
+        "car_entry_decision": 67,
+        "person_schedule_truncated": 689,
+        "person_schedule_complete": 14952,
+        "link_disruption_entry_denied": 118,
+        "execution_timing_summary": 18
+      },
+      "personDecisionCounts": {
+        "Reroute": 66,
+        "Wait": 1
+      },
+      "personDecisionReasons": {
+        "BetterDetour": 66,
+        "AnnouncedClearance": 1
+      },
+      "teleportOrVaporization": []
+    }
+  },
+  "comparison": {
+    "matchedCarTrips": 42392,
+    "matchedCarTripsWithObservedIncidents": 141,
+    "affectedPersonCount": 141,
+    "excludedScheduleMismatchPersonIds": [
+      "1565655",
+      "1565922",
+      "1566111",
+      "1566464",
+      "1566708",
+      "1567389",
+      "1567737",
+      "1568498",
+      "1568556",
+      "1568902",
+      "1570462",
+      "1570811",
+      "1570971",
+      "1572048",
+      "1572201",
+      "1572392",
+      "1572473",
+      "1572511",
+      "1573403",
+      "1573485",
+      "1573674",
+      "1573898",
+      "1574425",
+      "1574570",
+      "1575171",
+      "1575421",
+      "1575604",
+      "1575786",
+      "1576566",
+      "1578249",
+      "1579984",
+      "1580872",
+      "1581919",
+      "1582103",
+      "1582115",
+      "1582645",
+      "1583229",
+      "1583421",
+      "1584100",
+      "1585201",
+      "1585400",
+      "1585606",
+      "1586345",
+      "1587377",
+      "1587385",
+      "1587526",
+      "1587717",
+      "1588945",
+      "1589162",
+      "1589171",
+      "1589412",
+      "1589493",
+      "1590807",
+      "1590819",
+      "1591111",
+      "1591235",
+      "1591936",
+      "1593196",
+      "1594178",
+      "1594202",
+      "1594344",
+      "1594487",
+      "1595264",
+      "1595459",
+      "1595596",
+      "1596407",
+      "1597299"
+    ],
+    "carTripElapsedDeltaTicks": {
+      "count": 42392,
+      "mean": 2.5382147575014153,
+      "median": 0,
+      "p95": 0
+    },
+    "carTripDistanceDeltaMeters": {
+      "count": 42392,
+      "mean": 1.5020215424482448,
+      "median": 0,
+      "p95": 0
+    },
+    "observedTripElapsedDeltaTicks": {
+      "count": 141,
+      "mean": 751.7304964539007,
+      "median": 286,
+      "p95": 2931
+    },
+    "observedTripDistanceDeltaMeters": {
+      "count": 141,
+      "mean": 451.58650515933306,
+      "median": 314.74687299381367,
+      "p95": 1274.872457539801
+    }
+  },
+  "incidents": [
+    {
+      "linkId": 787137,
+      "baselineEntriesInWindow": 67,
+      "beginTick": 25200,
+      "endTick": 28800,
+      "event": {
+        "id": "pilot-1",
+        "cause": "Flood",
+        "speedFactor": 0.15
+      }
+    },
+    {
+      "linkId": 1311105,
+      "baselineEntriesInWindow": 60,
+      "beginTick": 25200,
+      "endTick": 28800,
+      "event": {
+        "id": "pilot-2",
+        "cause": "Roadblock",
+        "closeEntry": true
+      }
+    },
+    {
+      "linkId": 859049,
+      "baselineEntriesInWindow": 56,
+      "beginTick": 25200,
+      "endTick": 28800,
+      "event": {
+        "id": "pilot-3",
+        "cause": "Accident",
+        "blockPassage": true
+      }
+    }
+  ]
+}
