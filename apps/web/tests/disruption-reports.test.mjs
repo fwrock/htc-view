@@ -58,3 +58,21 @@ test('catalogue ignores malformed reports, enforces size bounds and cannot read 
   assert.equal(validDisruptionReportId('a/b'),false);assert.equal(validDisruptionReportId('x'.repeat(97)),false)
  }finally{await rm(root,{recursive:true,force:true})}
 })
+
+test('measured wait and removal outcomes preserve zero, censoring and unavailable legacy values',()=>{
+ const raw=fixture()
+ assert.equal(parse(raw).incident.summary.disruptionOutcomes,null)
+ const values={instrumentationVersion:1,completedWaitIntervals:2,completedWaitSeconds:15.5,truncatedWaitIntervals:1,truncatedWaitSeconds:8,canceledActivities:3,skippedActivities:1}
+ raw.incident.summary.disruptionOutcomes=values
+ const report=parse(raw)
+ assert.deepEqual(report.incident.summary.disruptionOutcomes,values)
+ const panel=disruptionPanels(report).find(p=>p.title==='Measured waiting and activity changes')
+ assert.deepEqual(panel.data.rows[1],["Measured completed waiting (s)",null,15.5])
+ assert.deepEqual(panel.data.rows[3],["Observed waiting before horizon (s)",null,8])
+ assert.deepEqual(parse(report),report)
+ for(const field of ['completedWaitSeconds','truncatedWaitSeconds','canceledActivities']){const r=structuredClone(raw);r.incident.summary.disruptionOutcomes[field]=-1;assert.throws(()=>parse(r))}
+ raw.incident.summary.disruptionOutcomes.completedWaitIntervals=0
+ assert.throws(()=>parse(raw))
+ raw.incident.summary.disruptionOutcomes.completedWaitSeconds=0
+ assert.equal(parse(raw).incident.summary.disruptionOutcomes.completedWaitSeconds,0)
+})

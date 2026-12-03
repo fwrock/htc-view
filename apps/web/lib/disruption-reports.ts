@@ -4,9 +4,10 @@ export const MAX_DISRUPTION_REPORT_BYTES = 2 * 1024 * 1024
 export const validDisruptionReportId = (id: string) => /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(id)
 type Counts = Record<string, number>
 export interface EffectStats { count: number; mean: number | null; median: number | null; p95: number | null }
+export interface DisruptionOutcomes { instrumentationVersion: 1; completedWaitIntervals: number; completedWaitSeconds: number; truncatedWaitIntervals: number; truncatedWaitSeconds: number; canceledActivities: number; skippedActivities: number }
 interface Run {
   execution: { simulationId: string; wallSeconds: number; imageTag: string; failedSamples: number; storageErrors: number; outcome: string; finalStatus: { status: string; currentTick: number; progressRatio: number } }
-  summary: { completedTrips: number; completedSchedules: number; affectedPersonCount: number; uncompletedStartedTripCount: number; horizonTripInfoReportCount: number; eventCounts: Counts; personDecisionCounts: Counts; personDecisionReasons: Counts; teleportOrVaporization: unknown[] }
+  summary: { disruptionOutcomes: DisruptionOutcomes | null; completedTrips: number; completedSchedules: number; affectedPersonCount: number; uncompletedStartedTripCount: number; horizonTripInfoReportCount: number; eventCounts: Counts; personDecisionCounts: Counts; personDecisionReasons: Counts; teleportOrVaporization: unknown[] }
 }
 export interface DisruptionReport {
   id: string; status: "completed"; checkedAt: string
@@ -33,12 +34,25 @@ function stats(v: unknown): EffectStats {
   if (n === 0 && [result.mean,result.median,result.p95].some(v => v !== null)) throw new Error("Incident effect has values without observations")
   return result
 }
+function outcomes(v: unknown): DisruptionOutcomes | null {
+  if (v == null) return null
+  const o = object(v)
+  if (o.instrumentationVersion !== 1) throw new Error("Unsupported incident outcomes version")
+  const result: DisruptionOutcomes = { instrumentationVersion: 1,
+    completedWaitIntervals: count(o.completedWaitIntervals), completedWaitSeconds: number(o.completedWaitSeconds),
+    truncatedWaitIntervals: count(o.truncatedWaitIntervals), truncatedWaitSeconds: number(o.truncatedWaitSeconds),
+    canceledActivities: count(o.canceledActivities), skippedActivities: count(o.skippedActivities) }
+  if (result.completedWaitSeconds < 0 || result.truncatedWaitSeconds < 0 ||
+    (!result.completedWaitIntervals && result.completedWaitSeconds !== 0) ||
+    (!result.truncatedWaitIntervals && result.truncatedWaitSeconds !== 0)) throw new Error("Inconsistent measured incident waiting")
+  return result
+}
 function run(v: unknown, horizon: number): Run {
   const r = object(v), e = object(r.execution), s = object(r.summary), final = object(e.finalStatus)
   if (e.outcome !== "completed" || final.status !== "Stopped" || final.currentTick !== horizon || final.progressRatio !== 1) throw new Error("Incident report contains an incomplete execution")
   const wall = number(e.wallSeconds)
   if (wall < 0) throw new Error("Invalid recorded duration")
-  const summary = { completedTrips: count(s.completedTrips), completedSchedules: count(s.completedSchedules), affectedPersonCount: count(s.affectedPersonCount), uncompletedStartedTripCount: count(s.uncompletedStartedTripCount), horizonTripInfoReportCount: count(s.horizonTripInfoReportCount), eventCounts: counts(s.eventCounts), personDecisionCounts: counts(s.personDecisionCounts), personDecisionReasons: counts(s.personDecisionReasons), teleportOrVaporization: array(s.teleportOrVaporization) }
+  const summary = { disruptionOutcomes: outcomes(s.disruptionOutcomes), completedTrips: count(s.completedTrips), completedSchedules: count(s.completedSchedules), affectedPersonCount: count(s.affectedPersonCount), uncompletedStartedTripCount: count(s.uncompletedStartedTripCount), horizonTripInfoReportCount: count(s.horizonTripInfoReportCount), eventCounts: counts(s.eventCounts), personDecisionCounts: counts(s.personDecisionCounts), personDecisionReasons: counts(s.personDecisionReasons), teleportOrVaporization: array(s.teleportOrVaporization) }
   if (Object.values(summary.personDecisionCounts).reduce((a,b) => a+b, 0) !== (summary.eventCounts.person_entry_decision ?? 0)) throw new Error("Incident decisions disagree with their source events")
   return { execution: { simulationId: string(e.simulationId), wallSeconds: wall, imageTag: string(e.imageTag), failedSamples: count(e.failedSamples), storageErrors: count(e.storageErrors), outcome: "completed", finalStatus: { status: "Stopped", currentTick: horizon, progressRatio: 1 } }, summary }
 }
@@ -90,6 +104,14 @@ export function disruptionPanels(r: DisruptionReport, t: Translate = s => s): Di
     { title: t("Before-entry decisions"), data: { kind: "bars", items: Object.entries(v.summary.personDecisionCounts).map(([label,value]) => ({label:t(label),value})), unit:t("decisions") } },
     table("Decision reasons", ["Reason", "Decisions"], Object.entries(v.summary.personDecisionReasons).map(([label,n]) => [t(label),n])),
     table("Matched trip effects", ["Group", "Matched trips", "Mean time delta (s)", "Median time delta (s)", "P95 time delta (s)", "Mean distance delta (m)"], [effect("All audited Car trips", p.carTripElapsedDeltaTicks, p.carTripDistanceDeltaMeters), effect("Trips with observed incidents", p.observedTripElapsedDeltaTicks, p.observedTripDistanceDeltaMeters)]),
+    table("Measured waiting and activity changes", ["Measure", "Without incidents", "With incidents"], [
+      [t("Completed waiting intervals"), b.summary.disruptionOutcomes?.completedWaitIntervals ?? null, v.summary.disruptionOutcomes?.completedWaitIntervals ?? null],
+      [t("Measured completed waiting (s)"), b.summary.disruptionOutcomes?.completedWaitSeconds ?? null, v.summary.disruptionOutcomes?.completedWaitSeconds ?? null],
+      [t("Waiting intervals truncated at horizon"), b.summary.disruptionOutcomes?.truncatedWaitIntervals ?? null, v.summary.disruptionOutcomes?.truncatedWaitIntervals ?? null],
+      [t("Observed waiting before horizon (s)"), b.summary.disruptionOutcomes?.truncatedWaitSeconds ?? null, v.summary.disruptionOutcomes?.truncatedWaitSeconds ?? null],
+      [t("Activities canceled by return to origin"), b.summary.disruptionOutcomes?.canceledActivities ?? null, v.summary.disruptionOutcomes?.canceledActivities ?? null],
+      [t("Activities skipped"), b.summary.disruptionOutcomes?.skippedActivities ?? null, v.summary.disruptionOutcomes?.skippedActivities ?? null],
+    ]),
     table("Configured incidents", ["Road", "Start (simulated s)", "End (simulated s)", "Condition", "Reference entries"], r.incidents.map(i => [i.linkId, i.beginTick*clock, i.endTick*clock, [t(i.event.cause), ...(i.event.speedFactor !== undefined ? [`${t("Speed factor")} × ${i.event.speedFactor}`] : []), ...(i.event.closeEntry ? [t("Entry closed")] : []), ...(i.event.blockPassage ? [t("Passage blocked")] : [])].join(" · "), i.baselineEntriesInWindow])),
     table("Incident scope and quality", ["Item", "Value"], [
       [t("Source cohort"), r.cohort.source], [t("Cohort scope"), t(r.cohort.scope)], [t("Persons / Cars"), `${r.cohort.persons} / ${r.cohort.cars}`],
@@ -100,7 +122,11 @@ export function disruptionPanels(r: DisruptionReport, t: Translate = s => s): Di
       [t("Measurement method"),t("Original departure to final arrival; interrupted segment distances are included.")],
       [t("Failed metric samples (reference / incident)"),`${b.execution.failedSamples} / ${v.execution.failedSamples}`],
       [t("Storage errors (reference / incident)"),`${b.execution.storageErrors} / ${v.execution.storageErrors}`],
-      [t("Exact waiting duration"),t("Not instrumented")], [t("Canceled/skipped activities"),t("Not instrumented")],
+      [t("Exact waiting duration"),t(b.summary.disruptionOutcomes && v.summary.disruptionOutcomes ? "Measured wait intervals and executed plan edits (v1)" : "Not instrumented")],
+      [t("Canceled/skipped activities"),t(b.summary.disruptionOutcomes && v.summary.disruptionOutcomes ? "Measured wait intervals and executed plan edits (v1)" : "Not instrumented")],
+      [t("Reference outcome instrumentation"),t(b.summary.disruptionOutcomes ? "Measured wait intervals and executed plan edits (v1)" : "Not instrumented")],
+      [t("Incident outcome instrumentation"),t(v.summary.disruptionOutcomes ? "Measured wait intervals and executed plan edits (v1)" : "Not instrumented")],
+      [t("Waiting interpretation"),t("Completed intervals measure actual waiting; horizon intervals are censored elapsed waiting, not predicted total duration.")],
       [t("Interpretation"),t("Single synthetic pilot pair; missing trips and exclusions remain separate from matched outcomes.")],
     ]),
   ]

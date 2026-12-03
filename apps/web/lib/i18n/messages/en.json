@@ -2633,5 +2633,19 @@
   "Live metric source": "Live metric source",
   "Unavailable": "Unavailable",
   "Metric coverage": "Metric coverage",
-  "No collection warnings in the latest observation": "No collection warnings in the latest observation"
+  "No collection warnings in the latest observation": "No collection warnings in the latest observation",
+  "Measured waiting and activity changes": "Measured waiting and activity changes",
+  "Completed waiting intervals": "Completed waiting intervals",
+  "Measured completed waiting (s)": "Measured completed waiting (s)",
+  "Waiting intervals truncated at horizon": "Waiting intervals truncated at horizon",
+  "Observed waiting before horizon (s)": "Observed waiting before horizon (s)",
+  "Activities canceled by return to origin": "Activities canceled by return to origin",
+  "Activities skipped": "Activities skipped",
+  "Reference outcome instrumentation": "Reference outcome instrumentation",
+  "Incident outcome instrumentation": "Incident outcome instrumentation",
+  "Measured wait intervals and executed plan edits (v1)": "Measured wait intervals and executed plan edits (v1)",
+  "Waiting interpretation": "Waiting interpretation",
+  "Completed intervals measure actual waiting; horizon intervals are censored elapsed waiting, not predicted total duration.": "Completed intervals measure actual waiting; horizon intervals are censored elapsed waiting, not predicted total duration.",
+  "Live measured waiting and activity changes": "Live measured waiting and activity changes",
+  "Count or simulated seconds since process start": "Count or simulated seconds since process start"
 }

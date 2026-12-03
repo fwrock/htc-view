@@ -73,6 +73,14 @@ export function DisruptionMetrics({ state, report, store, since, frozen, liveMet
     {event:"VehicleEntryDecisionReply",label:t("Decision replies")},
   ]
   const liveRows = live.map(item => [item.label, store ? total(store,"htc_messages_sent_total",{event_type:item.event}) : null] as [string,number|null])
+  const outcomes = store ? [
+    [t("Measured completed waiting (s)"), total(store,"htc_disruption_wait_seconds_sum",{outcome:"resumed"})],
+    [t("Completed waiting intervals"), total(store,"htc_disruption_wait_seconds_count",{outcome:"resumed"})],
+    [t("Observed waiting before horizon (s)"), total(store,"htc_disruption_wait_seconds_sum",{outcome:"horizon"})],
+    [t("Waiting intervals truncated at horizon"), total(store,"htc_disruption_wait_seconds_count",{outcome:"horizon"})],
+    [t("Activities canceled by return to origin"), total(store,"htc_disruption_removed_activities_total",{response:"ReturnToOrigin"})],
+    [t("Activities skipped"), total(store,"htc_disruption_removed_activities_total",{response:"SkipActivity"})],
+  ] as [string,number|null][] : []
   const liveSeries = store ? live.flatMap(item => lines(store,"htc_messages_sent_total",{by:"node",where:{event_type:item.event},since}).map(line => ({...line,label:`${item.label} · ${line.label}`}))) : []
   return <div className="flex flex-col gap-3">
     <h2 className="text-sm font-semibold">{t("Completed incident comparisons")}</h2>
@@ -108,6 +116,10 @@ export function DisruptionMetrics({ state, report, store, since, frozen, liveMet
       <Panel title={t("Live protocol counters")} data={{kind:"table",columns:[t("Message"),t("Count since process start")],rows:liveRows}}>
         <p className="text-[11px] text-muted-foreground">{t("Protocol messages are process counters, not traveler decisions. Missing series are unavailable, not zero.")}</p>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{liveRows.map(([label,value])=><Stat key={label} label={label} value={value===null?"—":fmtNum(value,0)}/>)}</div>
+      </Panel>
+      <Panel title={t("Live measured waiting and activity changes")} data={{kind:"table",columns:[t("Measure"),t("Count or simulated seconds since process start")],rows:outcomes}}>
+        <p className="text-[11px] text-muted-foreground">{t("Completed intervals measure actual waiting; horizon intervals are censored elapsed waiting, not predicted total duration.")}</p>
+        {outcomes.length ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{outcomes.map(([label,value])=><Stat key={label} label={label} value={value===null?"—":number(value)}/>)}</div> : <Empty>{t("Unavailable")}</Empty>}
       </Panel>
       <Panel title={t("Live protocol scope")} data={{kind:"table",columns:[t("Item"),t("Value")],rows:[
         [t("Measurement method"),t("Protocol messages are process counters, not traveler decisions. Missing series are unavailable, not zero.")],

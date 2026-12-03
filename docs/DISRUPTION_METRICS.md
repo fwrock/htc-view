@@ -57,10 +57,16 @@ PDF, and report ZIP use the existing metrics export system. Complete reports loa
 the catalogue before collecting sections and freeze the selected comparison
 while exporting. Historical panels carry both execution IDs and the complete
 recorded-run scope independently of the live metrics time window. Scope panels
-retain exclusions, sampling/storage quality, measurement method, and unsupported
-measures. Exact waiting duration and canceled activities remain **not
-instrumented**. A single synthetic paired pilot does not establish a general
-population effect.
+retain exclusions, sampling/storage quality, measurement method, and unavailable
+measures. Records from HTC 3.16.1 may include `summary.disruptionOutcomes` v1:
+completed and horizon-censored wait interval counts/seconds, canceled activities
+(ReturnToOrigin), and skipped activities (SkipActivity). These come from actual
+intervals and executed plan edits. Horizon waiting is elapsed waiting through the
+cut, not a prediction of its total eventual duration. Older records remain
+**not instrumented**, rather than showing measured zeros. The live outcome panel
+reads `htc_disruption_wait_seconds_{sum,count}` and
+`htc_disruption_removed_activities_total`, separately from protocol message counts.
+A single synthetic paired pilot does not establish a general population effect.
 
 Validation: `npm run test:disruptions`, `npm run test:i18n`,
 `npm run test:reports`, and `npm run build` in `apps/web`.

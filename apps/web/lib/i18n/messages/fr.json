@@ -2633,5 +2633,19 @@
   "Live metric source": "Source des métriques en direct",
   "Unavailable": "Indisponible",
   "Metric coverage": "Couverture des métriques",
-  "No collection warnings in the latest observation": "Aucune alerte de collecte dans la dernière observation"
+  "No collection warnings in the latest observation": "Aucune alerte de collecte dans la dernière observation",
+  "Measured waiting and activity changes": "Attente mesurée et changements d’activités",
+  "Completed waiting intervals": "Intervalles d’attente terminés",
+  "Measured completed waiting (s)": "Attente terminée mesurée (s)",
+  "Waiting intervals truncated at horizon": "Intervalles d’attente tronqués à l’horizon",
+  "Observed waiting before horizon (s)": "Attente observée avant l’horizon (s)",
+  "Activities canceled by return to origin": "Activités annulées par retour à l’origine",
+  "Activities skipped": "Activités sautées",
+  "Reference outcome instrumentation": "Instrumentation des résultats de référence",
+  "Incident outcome instrumentation": "Instrumentation des résultats avec incidents",
+  "Measured wait intervals and executed plan edits (v1)": "Intervalles d’attente mesurés et modifications exécutées du plan (v1)",
+  "Waiting interpretation": "Interprétation de l’attente",
+  "Completed intervals measure actual waiting; horizon intervals are censored elapsed waiting, not predicted total duration.": "Les intervalles terminés mesurent l’attente réelle ; à l’horizon, seule l’attente écoulée est mesurée, sans prédire la durée totale.",
+  "Live measured waiting and activity changes": "Attente mesurée et changements d’activités en direct",
+  "Count or simulated seconds since process start": "Nombre ou secondes simulées depuis le démarrage du processus"
 }
