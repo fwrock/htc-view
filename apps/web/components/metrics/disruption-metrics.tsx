@@ -88,7 +88,7 @@ export function DisruptionMetrics({ state, report, store, since, frozen, liveMet
       <label>{t("Comparison")} <select aria-label={t("Incident comparison")} className="h-8 max-w-full rounded-sm border border-input bg-background px-2" disabled={frozen||state.loading} value={report?.id??""} onChange={e=>void state.select(e.target.value)}>
         <option value="">{t("Select a comparison")}</option>
         {report?.id.startsWith("import-")&&<option value={report.id}>{t("Imported comparison")} · {report.cohort.source}</option>}
-        {state.available.map(item=><option key={item.id} value={item.id}>{item.source} · {new Date(item.checkedAt).toLocaleDateString(intlLocale)}</option>)}
+        {state.available.map(item=><option key={item.id} value={item.id}>{item.source} · {new Date(item.checkedAt).toLocaleDateString(intlLocale)} · {item.id}</option>)}
       </select></label>
       <button className="rounded-sm border border-border px-3 py-1.5 hover:bg-muted disabled:opacity-50" disabled={frozen||state.loading} onClick={()=>void state.refresh()}>{t("Refresh comparisons")}</button>
       <label>{t("Import comparison JSON")} <input aria-label={t("Import comparison JSON")} type="file" accept="application/json,.json" disabled={frozen||state.loading} className="max-w-56 text-xs" onChange={e=>{const file=e.target.files?.[0];if(file)void state.importFile(file);e.target.value=""}}/></label>
