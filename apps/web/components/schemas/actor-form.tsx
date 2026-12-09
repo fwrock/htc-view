@@ -6,17 +6,11 @@ import { useMemo } from "react"
 import { cn } from "@workspace/ui/lib/utils"
 import type { ActorSchema, FieldInfo, ScenarioActor } from "@/lib/simedape-api"
 
+import { getPath, setPath } from "@/lib/actor-contract-form"
+export { getPath, setPath, defaultActor } from "@/lib/actor-contract-form"
+
 const input = "h-8 w-full rounded-sm border border-input bg-background px-2 text-xs focus:border-ring focus:ring-1 focus:ring-ring/30 focus:outline-none"
 
-export function getPath(obj: unknown, path: string): unknown {
-  return path.split(".").reduce<unknown>((cur, k) => (cur && typeof cur === "object" ? (cur as Record<string, unknown>)[k] : undefined), obj)
-}
-export function setPath<T>(obj: T, path: string, value: unknown): T {
-  const [head, ...rest] = path.split(".")
-  const o = { ...((obj ?? {}) as Record<string, unknown>) }
-  o[head!] = rest.length ? setPath(o[head!], rest.join("."), value) : value
-  return o as T
-}
 const jsonText = (v: unknown) => JSON.stringify(v ?? null, null, 1)
 
 /** One field, rendered by its descriptor (type, enum, unit, ref, widget). */
@@ -136,7 +130,7 @@ export function ActorForm({ actor, schema, catalog, onChange }: { actor: Scenari
           })}
         </div>
         {optional.map((d) => (
-          <button key={d.name} type="button" className="mt-2 mr-3 text-[11px] underline" onClick={() => onChange(setPath(actor, `dependencies.${d.name}`, { id: 0, classType: `hybrid.actor.${d.class}`, relation: d.relation }))}>
+          <button key={d.name} type="button" className="mt-2 mr-3 text-[11px] underline" onClick={() => onChange(setPath(actor, `dependencies.${d.name}`, { id: 0, classType: `${schema["x-htc-model-namespace"] ?? "hybrid"}.actor.${d.class}`, relation: d.relation }))}>
             + {translateText(d.name)} ({translateText(d.class)}{d.relation === "part_of" ? translateText(", parte de") : translateText("")})
           </button>
         ))}
@@ -164,29 +158,4 @@ export function diffActor(before: ScenarioActor, after: ScenarioActor, catalog: 
     if (!prev || prev.id !== d.id) out[`dependencies.${name}`] = d
   }
   return out
-}
-
-/** A new actor of a class with sensible defaults taken from its descriptor (the user then fills the form). */
-export function defaultActor(schema: ActorSchema, catalog: FieldInfo[], id: number): ScenarioActor {
-  let actor = {
-    id,
-    typeActor: schema["x-htc-class"],
-    data: { dataType: schema.properties?.data?.properties?.dataType?.const ?? "", content: {} as Record<string, unknown> },
-    dependencies: {} as Record<string, { id: number; classType: string; relation?: string }>,
-  } as ScenarioActor
-  for (const f of catalog.filter((x) => x.editable)) {
-    let v: unknown
-    if (f.enum) v = f.enum[0]
-    else if (f.types.includes("integer") || f.types.includes("number")) v = f.exclusiveMinimum != null ? f.exclusiveMinimum + 1 : (f.minimum ?? 0)
-    else if (f.type === "boolean") v = false
-    else if (f.type === "string") v = ""
-    else if (f.type === "array") v = []
-    else if (f.type === "object") v = {}
-    else v = null
-    actor = setPath(actor, f.path, v)
-  }
-  for (const d of schema["x-htc-dependencies"]) {
-    if (d.required && d.name !== "*") actor = setPath(actor, `dependencies.${d.name}`, { id: 0, classType: `hybrid.actor.${d.class}`, relation: d.relation })
-  }
-  return actor
 }

@@ -124,7 +124,7 @@ export async function nativeReplayDescriptor(
   const names = new Set<string>()
   for (const file of descriptor.files) {
     if (
-      !/^(simulation\.json|road_network\.json|(nodes|links|traffic_signals)_\d+\.json)$/.test(
+      !/^(simulation(?:\.settings)?\.json|road_network\.json|(nodes|links|traffic_signals)_\d+\.json)$/.test(
         file.name
       ) ||
       names.has(file.name) ||
@@ -178,7 +178,7 @@ export async function prepareNativeReplay(
     await download(
       base,
       file,
-      path.join(file.name === "simulation.json" ? inputDir : dataDir, file.name)
+      path.join(file.name === "simulation.json" || file.name === "simulation.settings.json" ? inputDir : dataDir, file.name)
     )
   }
   await download(

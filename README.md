@@ -255,3 +255,33 @@ python3 -m pip install -r apps/web/scripts/report-requirements.txt
 Set `HTC_REPORT_PYTHON` to a Python executable if using a virtual environment.
 The platform UI Docker image includes these dependencies. The renderer reads JSON
 from stdin and writes PDF/ZIP bytes to stdout; it does not create report files on disk.
+
+## Scenario configuration
+
+Simulator → Configuração recognizes `htc.simulation.v2` scenarios and shows the
+model and linked execution settings in separate schema-generated forms, with key
+search, optional-value controls, JSON editing and schema/catalog downloads.
+**Salvar arquivos** persists the pair with revision checks/backups. **Enviar para
+próxima preparação** sends a validated engine override without saving or starting
+a run. Current runs keep their configuration. Legacy scenarios retain their editor.
+
+Requires the updated platform Flask API (`GET /api/configuration/contracts`,
+`GET/PUT /api/scenarios/config`, `POST /api/scenarios/config/validate` and
+`POST /api/scenarios/engine-config`) and the matching engine contracts.
+No live actor/model mutation is implied. Run `npm run test:configuration` and
+`npm run typecheck` in `apps/web` to check the configuration helpers and types.
+
+The modifications editor requests `/api/schemas?ref=...` for the selected scenario,
+uses verified scenario snapshots when present, reports missing classes and keeps
+namespace-specific state/dependency classes when creating actor input. Schema
+editing annotations apply to preparation, not to running actors. Tests for actor
+form defaults are included in `npm run test:configuration`.
+
+### Experimento SimEDaPE pareado
+
+Em `/experiment`, o modelo **SimEDaPE completo · base e alteração · DTW e PCA**
+configura a base, treino, dez seleções, porcentagens e variantes pelo mesmo
+orquestrador da CLI. O monitor mostra uma tabela de MAPE/cobertura por variante,
+condição, estratégia e porcentagem, além dos downloads dos artefatos.
+Preparação com um comando, configuração da API e limites da validação:
+[PAIRED_E2E.md](../htc-experiment/docs/PAIRED_E2E.md).

@@ -10,6 +10,7 @@ import {
   listExperimentRuns, listRunLogs, type Json, type RunDetail, type RunSummary,
 } from "@/lib/experiment-api"
 import { INPUT, LABEL } from "./fields"
+import { EstimateResults } from "./estimate-results"
 
 const TONE: Record<string, string> = {
   succeeded: "bg-green-500/15 text-green-700 dark:text-green-400", done: "bg-green-500/15 text-green-700 dark:text-green-400",
@@ -148,6 +149,8 @@ function Monitor({ id, onGone }: { id: string; onGone: () => void }) {
           </table>
         </div>
       </section>
+
+      <EstimateResults id={id} detail={detail} />
 
       {files.length > 0 && (
         <section aria-label={translateText("Arquivos gerados")}><h3 className="mb-1 text-xs font-semibold">{translateText("Arquivos gerados")}</h3>

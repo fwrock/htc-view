@@ -58,15 +58,18 @@ export function ModificationsEditor({ scenarioRef: fixedRef, initialRef, embedde
   const [saving, setSaving] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Actor descriptors (JSON Schema + x-htc-*): field suggestions here and the generated actor form
-  const [schemas, setSchemas] = useState<ActorSchemas | null>(null)
+  const [loadedSchemas, setLoadedSchemas] = useState<{ ref: string; value: ActorSchemas } | null>(null)
+  const schemas = loadedSchemas?.ref === ref ? loadedSchemas.value : null
   const [actorId, setActorId] = useState("")
   const [actor, setActor] = useState<ScenarioActor | null>(null)
   const [actorBase, setActorBase] = useState<ScenarioActor | null>(null)
   const [cloneId, setCloneId] = useState("")
   const [actorError, setActorError] = useState<string | null>(null)
   useEffect(() => {
-    getActorSchemas().then(setSchemas).catch(() => setSchemas(null))
-  }, [])
+    let current = true
+    getActorSchemas(ref || undefined).then(value => { if (current) setLoadedSchemas({ ref, value }) }).catch(() => { if (current) setLoadedSchemas(null) })
+    return () => { current = false }
+  }, [ref])
   const allPaths = useMemo(() => {
     const m = new Map<string, string>()
     for (const fields of Object.values(schemas?.catalog ?? {})) for (const f of fields) if (f.editable && !m.has(f.path)) m.set(f.path, `${f.label}${f.unit ? ` (${f.unit})` : ""}`)
@@ -345,6 +348,7 @@ export function ModificationsEditor({ scenarioRef: fixedRef, initialRef, embedde
               <div className="flex gap-2">
                 <input className={cn(input, "w-40 font-mono")} placeholder={translateText("id do ator")} value={actorId} onChange={(e) => setActorId(e.target.value)} />
                 <Button size="sm" variant="outline" type="button" disabled={!ref || !actorId.trim()} onClick={() => void loadActor()}>{translateText("Carregar")}</Button>
+                {schemas?.missing_classes?.length ? <span role="alert" className="self-center text-[11px] text-yellow-600">{translateText("descritores indisponíveis")}: {schemas.missing_classes.join(", ")}</span> : null}
                 {schemas === null && <span className="self-center text-[11px] text-yellow-600">{translateText("descritores indisponíveis")}</span>}
               </div>
               {actorError && <p className="text-[11px] text-destructive">{translateText(actorError)}</p>}

@@ -107,6 +107,17 @@ test("clock, geometry and committed report are downloaded into one run's private
   )
 })
 
+test("execution settings travel beside the simulation manifest", async (t) => {
+  const f = await fixture(t)
+  const name = "simulation.settings.json"
+  const url = `/api/runs/${runId}/native/replay/files/${name}`
+  const content = Buffer.from('{"format":"htc.simulation-settings.v1"}')
+  f.data.set(url, content)
+  f.descriptor.files.push({ name, url, sha256: sha(content) })
+  const prepared = await prepareNativeReplay(scenario, f.dir, f.base)
+  assert.equal(await readFile(path.join(prepared.dataDir, "..", name), "utf8"), content.toString())
+})
+
 test("changed report bytes are refused before ETL can consume them", async (t) => {
   const f = await fixture(t)
   f.data.set(f.descriptor.report.url, Buffer.from("another run's output"))

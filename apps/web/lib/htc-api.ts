@@ -59,7 +59,7 @@ export type SimulationStatus =
   | "Failed"
   | "Resetting"
 
-export type SettingSource = "api_override" | "env_var" | "application_conf"
+export type SettingSource = "api_override" | "env_var" | "application_conf" | "simulation_json" | "simulation_settings_json"
 export type ConfigSource = "api_override" | "file_or_env" | "none"
 
 export interface HealthResponse {

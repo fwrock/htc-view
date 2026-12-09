@@ -737,6 +737,9 @@ export interface FieldInfo {
   ref: string | null
   widget: string | null
   editable: boolean
+  applyPhase?: "preparation"
+  runtimeEditable?: false
+  opaque?: boolean
   minimum: number | null
   exclusiveMinimum: number | null
   /** Columns of a table-widget field (array of objects). */
@@ -760,16 +763,24 @@ export interface ActorSchema {
   title: string
   description?: string
   "x-htc-class": string
+  "x-htc-model-namespace"?: string
   "x-htc-filterable": boolean
   "x-htc-dependencies": ActorDependencySpec[]
-  properties?: { data?: { properties?: { dataType?: { const?: string } } } }
+  properties?: { data?: { properties?: { dataType?: { const?: string; enum?: string[]; default?: string } } } }
 }
 export interface ActorSchemas {
   version: number
+  source?: "scenario" | "canonical"
+  packaged?: boolean
+  complete?: boolean
+  missing_classes?: string[]
+  runtime_editable?: false
   actors: Record<string, ActorSchema>
   catalog: Record<string, FieldInfo[]>
 }
-export const getActorSchemas = () => apiFetch<ActorSchemas>("/api/schemas")
+export const getActorSchemas = (ref?: string) => apiFetch<ActorSchemas>(
+  ref ? `/api/schemas?ref=${encodeURIComponent(ref)}` : "/api/schemas"
+)
 export type ScenarioActor = {
   id: number
   typeActor: string
@@ -789,6 +800,9 @@ export interface ScenarioConfigDoc {
   writable: boolean
   problems: string[]
   location_kind: LocationKind
+  execution_settings?: { path: string; config: ScenarioConfig; sha256: string } | null
+  apply_phase?: "preparation"
+  runtime_editable?: false
 }
 export const getScenarioConfig = (ref: string) =>
   apiFetch<ScenarioConfigDoc>(
@@ -797,17 +811,19 @@ export const getScenarioConfig = (ref: string) =>
 export const saveScenarioConfig = (
   ref: string,
   config: ScenarioConfig,
-  sha256: string
+  sha256: string,
+  execution_settings?: ScenarioConfig,
+  settings_sha256?: string
 ) =>
-  apiFetch<{ path: string; backup: string; sha256: string }>(
+  apiFetch<{ path: string; backup: string; sha256: string; settings_sha256?: string }>(
     "/api/scenarios/config",
-    { method: "PUT", body: JSON.stringify({ ref, config, sha256 }) }
+    { method: "PUT", body: JSON.stringify({ ref, config, sha256, execution_settings, settings_sha256 }) }
   )
 /** The config with file paths relocated to where the engine sees the scenario. */
-export const getEngineConfig = (ref: string, config: ScenarioConfig) =>
+export const getEngineConfig = (ref: string, config: ScenarioConfig, execution_settings?: ScenarioConfig) =>
   apiFetch<{ config: ScenarioConfig }>("/api/scenarios/engine-config", {
     method: "POST",
-    body: JSON.stringify({ ref, config }),
+    body: JSON.stringify({ ref, config, execution_settings }),
   })
 // --- Engine settings catalog (parsed from the engine's application.conf) ---
 export type EngineSettingScope = "env" | "hocon" | "internal"
@@ -943,3 +959,30 @@ export const getNativeSeries = (
   )
 export const nativeArtifactUrl = (runId: string, filename: string) =>
   `${apiBase()}/api/runs/${encodeURIComponent(runId)}/native/artifacts/${encodeURIComponent(filename)}`
+
+// Versioned scenario contracts; values are validated by the API again on save/prepare.
+export interface ConfigurationSchema {
+  type?: string | string[]
+  const?: unknown
+  enum?: unknown[]
+  properties?: Record<string, ConfigurationSchema>
+  required?: string[]
+  items?: ConfigurationSchema
+  description?: string
+  minimum?: number
+  maximum?: number
+  minLength?: number
+  [key: string]: unknown
+}
+export interface ConfigurationContracts {
+  simulation: ConfigurationSchema
+  execution_settings: ConfigurationSchema
+  catalog: { format: string; settings: { key: string; scope: string; applyPhase: string; runtimeEditable: boolean; contract: ConfigurationSchema }[] }
+  apply_phase: "preparation"
+  runtime_editable: false
+}
+export const getConfigurationContracts = () => apiFetch<ConfigurationContracts>("/api/configuration/contracts")
+export const validateScenarioConfig = (ref: string, config: ScenarioConfig, execution_settings?: ScenarioConfig) =>
+  apiFetch<{ ok: boolean; problems: string[] }>("/api/scenarios/config/validate", {
+    method: "POST", body: JSON.stringify({ ref, config, execution_settings }),
+  })

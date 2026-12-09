@@ -1,8 +1,10 @@
 "use client"
 
+import { StructuredConfigEditor } from "./structured-config-editor"
+
 import { useI18n } from "@/components/i18n-provider"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Loader2, RotateCcw, Save, Upload, X } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
@@ -16,7 +18,6 @@ import {
 
 const TIME_MANAGERS = [
   { id: "discrete-event", label: "discrete-event: conservador (padrão)" },
-  { id: "time-stepped", label: "time-stepped: passo fixo" },
   { id: "time-warp", label: "time-warp: otimista" },
 ]
 const MODES = ["car", "bicycle", "motorcycle", "bus", "subway", "walk"]
@@ -127,6 +128,8 @@ export function ConfigEditor({
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [confirmSave, setConfirmSave] = useState(false)
+  const [reloadRevision, setReloadRevision] = useState(0)
+  const loadSequence = useRef(0)
 
   const engineConfig = useMemo<ScenarioConfig>(() => {
     try {
@@ -142,29 +145,35 @@ export function ConfigEditor({
     setSource(scenarioRef ? "scenario" : "engine")
   }, [scenarioRef])
 
+  // Refreshing the engine override must not reload/discard a scenario draft.
+  const engineDraft = source === "engine" ? engineConfig : null
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current
     setMessage(null)
     setConfirmSave(false)
     setRawError(null)
     if (source === "scenario" && scenarioRef) {
+      setDoc(null)
       try {
         const d = await getScenarioConfig(scenarioRef)
+        if (sequence !== loadSequence.current) return
         setDoc(d)
         setDraft(d.config)
         setRawText(JSON.stringify(d.config, null, 2))
         setLoadError(null)
       } catch (e) {
+        if (sequence !== loadSequence.current) return
         setDoc(null)
         setDraft({})
         setLoadError((e as Error).message)
       }
     } else {
       setDoc(null)
-      setDraft(engineConfig)
-      setRawText(JSON.stringify(engineConfig, null, 2))
+      setDraft(engineDraft ?? {})
+      setRawText(JSON.stringify(engineDraft ?? {}, null, 2))
       setLoadError(null)
     }
-  }, [source, scenarioRef, engineConfig])
+  }, [source, scenarioRef, engineDraft])
   useEffect(() => {
     void load()
   }, [load])
@@ -252,6 +261,10 @@ export function ConfigEditor({
         dataSource?: { sourceType?: string; info?: { path?: string } }
       }[])
     : []
+
+  if (source === "scenario" && doc?.config.format === "htc.simulation.v2") {
+    return <StructuredConfigEditor key={`${doc.ref}:${doc.sha256}:${doc.execution_settings?.sha256}:${reloadRevision}`} doc={doc} reload={async () => { await load(); setReloadRevision(n => n + 1) }} onApplyToEngine={onApplyToEngine} onInspectEngine={() => setSource("engine")} />
+  }
 
   return (
     <div className="flex flex-col gap-4">

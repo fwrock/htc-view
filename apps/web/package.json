@@ -16,7 +16,8 @@
     "test:reports": "node --experimental-strip-types --test tests/report-export.test.mjs && python3 tests/test_report_renderer.py",
     "test:simedape": "node --experimental-strip-types --test tests/simedape-backends.test.mjs tests/simedape-estimation.test.mjs",
     "test:timings": "node --experimental-strip-types --test tests/execution-timings.test.mjs",
-    "test:disruptions": "node --experimental-strip-types --test tests/disruption-reports.test.mjs"
+    "test:disruptions": "node --experimental-strip-types --test tests/disruption-reports.test.mjs",
+    "test:configuration": "node --experimental-strip-types --test tests/configuration-form.test.mjs tests/actor-contract-form.test.mjs"
   },
   "dependencies": {
     "@deck.gl/aggregation-layers": "^9.1.0",
