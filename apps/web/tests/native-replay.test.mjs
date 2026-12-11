@@ -111,7 +111,7 @@ test("execution settings travel beside the simulation manifest", async (t) => {
   const f = await fixture(t)
   const name = "simulation.settings.json"
   const url = `/api/runs/${runId}/native/replay/files/${name}`
-  const content = Buffer.from('{"format":"htc.simulation-settings.v1"}')
+  const content = Buffer.from('{"format":"htc.simulation-settings"}')
   f.data.set(url, content)
   f.descriptor.files.push({ name, url, sha256: sha(content) })
   const prepared = await prepareNativeReplay(scenario, f.dir, f.base)

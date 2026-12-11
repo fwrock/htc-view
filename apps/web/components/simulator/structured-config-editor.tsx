@@ -14,6 +14,8 @@ import {
   type ScenarioConfigDoc,
 } from "@/lib/simedape-api"
 import {
+  configurationSchema,
+  modelInstanceSchema,
   schemaInitialValue,
   schemaMatches,
   updateConfiguration,
@@ -35,8 +37,18 @@ function JsonInput({
   label: string
 }) {
   const { t } = useI18n()
-  const [text, setText] = useState(() => JSON.stringify(value, null, 2))
-  const [invalid, setInvalid] = useState(false)
+  const [draft, setDraft] = useState({
+    source: value,
+    text: JSON.stringify(value, null, 2),
+    invalid: false,
+  })
+  if (value !== draft.source)
+    setDraft({
+      source: value,
+      text: JSON.stringify(value, null, 2),
+      invalid: false,
+    })
+  const { text, invalid } = draft
   return (
     <div>
       <textarea
@@ -45,14 +57,13 @@ function JsonInput({
         aria-invalid={invalid}
         value={text}
         onChange={(e) => {
-          setText(e.target.value)
           try {
             const parsed: unknown = JSON.parse(e.target.value)
             onChange(parsed)
-            setInvalid(false)
+            setDraft({ source: parsed, text: e.target.value, invalid: false })
             onError(false)
           } catch {
-            setInvalid(true)
+            setDraft({ source: value, text: e.target.value, invalid: true })
             onError(true)
           }
         }}
@@ -79,9 +90,15 @@ function NumberInput({
   onChange: (value: number) => void
   onError: (invalid: boolean) => void
 }) {
-  const [text, setText] = useState(
-    typeof value === "number" ? String(value) : ""
-  )
+  const [draft, setDraft] = useState({
+    source: value,
+    text: typeof value === "number" ? String(value) : "",
+  })
+  if (value !== draft.source)
+    setDraft({
+      source: value,
+      text: typeof value === "number" ? String(value) : "",
+    })
   const types = Array.isArray(schema.type) ? schema.type : [schema.type]
   return (
     <input
@@ -91,10 +108,13 @@ function NumberInput({
       step={types.includes("integer") ? 1 : "any"}
       min={schema.minimum}
       max={schema.maximum}
-      value={text}
+      value={draft.text}
       onChange={(event) => {
-        setText(event.target.value)
         const number = event.target.valueAsNumber
+        setDraft({
+          source: Number.isFinite(number) ? number : value,
+          text: event.target.value,
+        })
         onError(!Number.isFinite(number))
         if (Number.isFinite(number)) onChange(number)
       }}
@@ -110,6 +130,8 @@ function SchemaFields({
   onError,
   query,
   locked = false,
+  contracts,
+  simulation,
 }: {
   schema: ConfigurationSchema
   value: unknown
@@ -118,12 +140,101 @@ function SchemaFields({
   onError: (path: string[], error: boolean) => void
   query: string
   locked?: boolean
+  contracts: ConfigurationContracts
+  simulation: ScenarioConfig
 }) {
   const { t } = useI18n()
   const object =
     value && typeof value === "object" && !Array.isArray(value)
       ? (value as ScenarioConfig)
       : {}
+  if (schema.type === "array" && schema.items) {
+    const items = Array.isArray(value) ? value : []
+    const modules = contracts.models
+    const models = (simulation.models ?? []) as ScenarioConfig[]
+    const sources = ((simulation.resources as ScenarioConfig | undefined)
+      ?.globalDataSources ?? []) as ScenarioConfig[]
+    const isModels = path.length === 1 && path[0] === "models"
+    const available = modules.filter(
+      (module) =>
+        module.multipleInstances ||
+        !models.some(
+          (model) =>
+            Array.isArray(model.namespaces) &&
+            model.namespaces.includes(module.namespace)
+        )
+    )
+    return (
+      <div className="flex flex-col gap-2">
+        {items.map((item, index) => (
+          <div key={index} className="rounded-sm border p-2">
+            <SchemaFields
+              schema={
+                isModels
+                  ? modelInstanceSchema(
+                      item,
+                      modules,
+                      models,
+                      sources,
+                      schema.items!
+                    )
+                  : schema.items!
+              }
+              value={item}
+              path={[...path, String(index)]}
+              onChange={onChange}
+              onError={onError}
+              query={query}
+              locked={locked}
+              contracts={contracts}
+              simulation={simulation}
+            />
+            {!locked && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2"
+                disabled={items.length <= Number(schema.minItems ?? 0)}
+                onClick={() => {
+                  onError(path, false)
+                  onChange(
+                    path,
+                    items.filter((_, position) => position !== index)
+                  )
+                }}
+              >
+                {t("Remover item")}
+              </Button>
+            )}
+          </div>
+        ))}
+        {!locked && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={isModels && !available.length}
+            onClick={() => {
+              let item = schemaInitialValue(schema.items!)
+              if (isModels) {
+                let index = 1
+                while (models.some((model) => model.id === `model-${index}`))
+                  index++
+                item = {
+                  id: `model-${index}`,
+                  namespaces: [available[0]!.namespace],
+                  parameters: {},
+                }
+              }
+              onError(path, false)
+              onChange(path, [...items, item])
+            }}
+          >
+            {t("Adicionar item")}
+          </Button>
+        )}
+      </div>
+    )
+  }
   if (schema.type === "object" && schema.properties)
     return (
       <div className="flex flex-col gap-2">
@@ -140,7 +251,7 @@ function SchemaFields({
             return (
               <div key={key} className="rounded-sm border border-border p-2">
                 <div className="mb-1 flex items-center gap-2 text-xs">
-                  {!required && !fixed && (
+                  {(!required || !present) && !fixed && (
                     <input
                       type="checkbox"
                       aria-label={t("Definir {0}", { 0: label })}
@@ -176,6 +287,8 @@ function SchemaFields({
                     onError={onError}
                     query={query}
                     locked={locked || fixed}
+                    contracts={contracts}
+                    simulation={simulation}
                   />
                 )}
                 {child.description && (
@@ -318,6 +431,9 @@ export function StructuredConfigEditor({
       current = false
     }
   }, [])
+  const simulationSchema = contracts
+    ? configurationSchema(contracts)
+    : undefined
   const settings = doc.execution_settings
     ? drafts.execution_settings
     : undefined
@@ -489,18 +605,18 @@ export function StructuredConfigEditor({
               "Modelo/observação: preparação. Execução: preparação. Infraestrutura: inicialização do processo, configurada na implantação."
             )}
           </p>
-          {(["simulation", "execution_settings", "catalog"] as const).map(
-            (key) => (
-              <a
-                key={key}
-                className="mr-3 underline"
-                download={`${key}.json`}
-                href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(contracts[key], null, 2))}`}
-              >
-                {t("Baixar {0}", { 0: key })}
-              </a>
-            )
-          )}
+          {(
+            ["simulation", "execution_settings", "catalog", "models"] as const
+          ).map((key) => (
+            <a
+              key={key}
+              className="mr-3 underline"
+              download={`${key}.json`}
+              href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(contracts[key], null, 2))}`}
+            >
+              {t("Baixar {0}", { 0: key })}
+            </a>
+          ))}
         </details>
       )}
       <fieldset disabled={busy} className="min-w-0">
@@ -528,12 +644,18 @@ export function StructuredConfigEditor({
               onChange={(e) => setQuery(e.target.value)}
             />
             <SchemaFields
-              schema={contracts[active]}
+              schema={
+                active === "simulation"
+                  ? simulationSchema!
+                  : contracts.execution_settings
+              }
               value={drafts[active]}
               path={[]}
               onChange={update}
               onError={editError}
               query={query}
+              contracts={contracts}
+              simulation={drafts.simulation}
             />
           </>
         ) : (

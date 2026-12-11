@@ -960,7 +960,7 @@ export const getNativeSeries = (
 export const nativeArtifactUrl = (runId: string, filename: string) =>
   `${apiBase()}/api/runs/${encodeURIComponent(runId)}/native/artifacts/${encodeURIComponent(filename)}`
 
-// Versioned scenario contracts; values are validated by the API again on save/prepare.
+// Current-release scenario contracts; values are validated by the API again on save/prepare.
 export interface ConfigurationSchema {
   type?: string | string[]
   const?: unknown
@@ -978,8 +978,17 @@ export interface ConfigurationContracts {
   simulation: ConfigurationSchema
   execution_settings: ConfigurationSchema
   catalog: { format: string; settings: { key: string; scope: string; applyPhase: string; runtimeEditable: boolean; contract: ConfigurationSchema }[] }
+  models: ModelModuleContract[]
   apply_phase: "preparation"
   runtime_editable: false
+}
+export interface ModelModuleContract {
+  namespace: string
+  multipleInstances: boolean
+  parameters: ConfigurationSchema
+  resources: Record<string, string[]>
+  bindings: Record<string, string>
+  entities: Record<string, ConfigurationSchema>
 }
 export const getConfigurationContracts = () => apiFetch<ConfigurationContracts>("/api/configuration/contracts")
 export const validateScenarioConfig = (ref: string, config: ScenarioConfig, execution_settings?: ScenarioConfig) =>

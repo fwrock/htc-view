@@ -258,12 +258,16 @@ from stdin and writes PDF/ZIP bytes to stdout; it does not create report files o
 
 ## Scenario configuration
 
-Simulator → Configuração recognizes `htc.simulation.v2` scenarios and shows the
+Simulator → Configuração edits current `htc.simulation` scenarios and shows the
 model and linked execution settings in separate schema-generated forms, with key
-search, optional-value controls, JSON editing and schema/catalog downloads.
+search, optional-value controls, JSON editing and schema/catalog downloads. Model
+instances have add/remove controls and namespace-specific parameter forms. Resource
+roles select compatible global descriptors; coupling bindings select model instance IDs.
 **Salvar arquivos** persists the pair with revision checks/backups. **Enviar para
 próxima preparação** sends a validated engine override without saving or starting
-a run. Current runs keep their configuration. Legacy scenarios retain their editor.
+a run. Current runs keep their configuration. Inputs must follow the current release contract.
+The engine view is a read-only inspection of its normalized configuration; authoring
+uses the scenario documents and their linked execution settings.
 
 Requires the updated platform Flask API (`GET /api/configuration/contracts`,
 `GET/PUT /api/scenarios/config`, `POST /api/scenarios/config/validate` and
