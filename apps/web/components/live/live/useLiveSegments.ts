@@ -3,6 +3,7 @@ import type { LinksTable, NodesTable, RailLinksTable, SegmentsTable } from "../t
 import type { LiveConnectionState, LiveEnvelope } from "../types/live"
 import { LiveSegmentStore } from "./liveSegmentStore"
 import { LiveTransitStore } from "./liveTransitStore"
+import { PersonActivityStore, type PersonStart, type PulseSnapshot } from "./personActivityStore"
 import { parseStreamFrame, type StreamReady } from "@/lib/native-live"
 
 /** How often to rebuild the `SegmentsTable` snapshot from the live store and push a React
@@ -22,6 +23,7 @@ export interface LiveSegmentsResult {
   latestTick: number
   connectionState: LiveConnectionState
   transit?: LiveTransitStore
+  pulse?: PulseSnapshot
 }
 
 const EMPTY_SEGMENTS: SegmentsTable = {
@@ -62,6 +64,12 @@ export function useLiveSegments(
     windowTicks?: number
     railLinks?: RailLinksTable
     onReady?: (frame: StreamReady) => void
+    /** Collect person activity (cheap: latest state per person). Always on in the live viewer
+     * so that turning Pulso on mid-run shows everything seen so far. */
+    pulse?: boolean
+    /** Build the per-snapshot aggregate (O(persons)); only while Pulso is visible. */
+    pulseVisible?: boolean
+    personStarts?: PersonStart[]
   } = {}
 ): LiveSegmentsResult {
   const store = useMemo(
@@ -85,6 +93,13 @@ export function useLiveSegments(
   }>({ store: null, segments: EMPTY_SEGMENTS, latestTick: 0 })
   const transit = useMemo(() => store ? new LiveTransitStore(options.simulationId, options.windowTicks) : undefined,
     [store, options.simulationId, options.windowTicks])
+  const people = useMemo(() => {
+    if (!store || !options.pulse) return undefined
+    const created = new PersonActivityStore(nodes, options.simulationId, Math.round(900 * ticksPerSecond), Math.round(4 * 3600 * ticksPerSecond), links, ticksPerSecond)
+    created.setExpected(options.personStarts?.length ?? 0)
+    return created
+  }, [store, options.pulse, nodes, links, options.simulationId, ticksPerSecond, options.personStarts])
+  const [pulse, setPulse] = useState<PulseSnapshot | undefined>()
   const [connectionState, setConnectionState] =
     useState<LiveConnectionState>("connecting")
 
@@ -119,6 +134,7 @@ export function useLiveSegments(
             dirtyStore.current = store
             store.ingest(frame as LiveEnvelope)
             transit?.ingest(frame as LiveEnvelope)
+            people?.ingest(frame as LiveEnvelope)
           }
         } catch {
           // Malformed frame — drop it. A single bad message must never take down the
@@ -145,7 +161,7 @@ export function useLiveSegments(
       if (reconnectTimer) clearTimeout(reconnectTimer)
       socket?.close()
     }
-  }, [wsUrl, store, transit, options.simulationId])
+  }, [wsUrl, store, transit, people, options.simulationId])
 
   useEffect(() => {
     if (!store) return
@@ -157,14 +173,16 @@ export function useLiveSegments(
         segments: store.snapshot(),
         latestTick: store.getLatestTick(),
       })
+      if (people && options.pulseVisible) setPulse(people.snapshot())
     }, SNAPSHOT_INTERVAL_MS)
     return () => clearInterval(interval)
-  }, [store])
+  }, [store, people, options.pulseVisible])
 
   return {
     segments: snapshot.store === store ? snapshot.segments : EMPTY_SEGMENTS,
     latestTick: snapshot.store === store ? snapshot.latestTick : 0,
     connectionState,
     transit: snapshot.store === store ? transit : undefined,
+    pulse: people ? pulse : undefined,
   }
 }

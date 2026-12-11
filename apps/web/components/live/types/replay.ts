@@ -16,6 +16,9 @@ export interface Manifest {
   hasSignals: boolean;
   hasStops: boolean;
   hasRailLinks: boolean;
+  /** Optional (newer ETL): `persons.json` / `person_events.json` exist for this run. */
+  hasPersons?: boolean;
+  hasPersonEvents?: boolean;
   boundingBox: BoundingBox | null;
   files: { links: string; segments: string; nodes: string; signals: string; stops: string; railLinks: string };
 }

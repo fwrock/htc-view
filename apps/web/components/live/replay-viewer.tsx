@@ -30,6 +30,9 @@ import { SpeedLegend } from "./map/SpeedLegend"
 import { useReplayPlaybackStore } from "./timeline/replayPlaybackStore"
 import { useReplayPlaybackLoop } from "./timeline/useReplayPlaybackLoop"
 import { ReplayTimelineScrubber } from "./timeline/ReplayTimelineScrubber"
+import { PulsePanel } from "./PulsePanel"
+import { PulseToggle, usePulseLayers } from "./PulseControls"
+import { usePulseReplay, type PersonEventRow } from "./live/usePulseReplay"
 
 interface StaticData {
   manifest: Manifest
@@ -48,6 +51,12 @@ function scenarioIdFromUrl(): string {
     new URLSearchParams(window.location.search).get("scenario") ??
     DEFAULT_SCENARIO_ID
   )
+}
+
+const emptyNodes: NodesTable = { length: 0, nodeId: [], lat: new Float32Array(0), lon: new Float32Array(0), hasSignal: new Int32Array(0) }
+const emptyLinks: LinksTable = {
+  length: 0, linkId: [], lat0: new Float32Array(0), lon0: new Float32Array(0), lat1: new Float32Array(0), lon1: new Float32Array(0),
+  lengthM: new Float32Array(0), lanes: new Int32Array(0), simulationMode: [], freeSpeedKmh: new Float32Array(0),
 }
 
 const emptySegments: SegmentsTable = {
@@ -126,6 +135,25 @@ export function ReplayViewer() {
     }
   }, [scenarioId, reloadToken])
 
+  // Person artifacts for Pulso (both optional: absent for runs without persons).
+  const [pulseMode, setPulseMode] = useState(false)
+  const [personEvents, setPersonEvents] = useState<PersonEventRow[] | undefined>()
+  const [expectedPopulation, setExpectedPopulation] = useState(0)
+  const hasPersonEvents = staticData?.manifest.hasPersonEvents === true
+  useEffect(() => {
+    if (!pulseMode || !hasPersonEvents || personEvents) return
+    let cancelled = false
+    const source = new ApiReplayScenarioSource(scenarioId)
+    Promise.all([source.fetchText("person_events.json"), source.fetchText("persons.json")])
+      .then(([events, persons]) => {
+        if (cancelled) return
+        setPersonEvents(events ? JSON.parse(events) : [])
+        setExpectedPopulation(persons ? (JSON.parse(persons) as unknown[]).length : 0)
+      })
+      .catch(() => !cancelled && setPersonEvents([]))
+    return () => { cancelled = true }
+  }, [pulseMode, hasPersonEvents, personEvents, scenarioId])
+
   // Fixed playback range from the manifest.
   useEffect(() => {
     if (staticData) {
@@ -137,6 +165,10 @@ export function ReplayViewer() {
 
   const currentTick = useReplayPlaybackStore((s) => s.currentTick)
   useReplayPlaybackLoop(staticData?.manifest.ticksPerSecond ?? 1)
+
+  const pulse = usePulseReplay(personEvents, staticData?.nodes ?? emptyNodes, staticData?.links ?? emptyLinks,
+    staticData?.manifest.ticksPerSecond ?? 1, currentTick, expectedPopulation, pulseMode && !!staticData)
+  const pulseLayers = usePulseLayers(pulse, currentTick, staticData?.manifest.boundingBox, staticData?.manifest.ticksPerSecond ?? 1)
 
   const freeSpeedLookup = useMemo(
     () =>
@@ -238,7 +270,11 @@ export function ReplayViewer() {
         emissionKind="co2Grams"
         representation={representation}
         freeSpeedLookup={freeSpeedLookup}
+        extraLayers={pulseLayers}
+        initialPitch={pulseMode ? 55 : undefined}
       />
+      {pulseMode && pulse && <PulsePanel pulse={pulse} ticksPerSecond={staticData.manifest.ticksPerSecond} dayTicks={86400 * staticData.manifest.ticksPerSecond} />}
+      {hasPersonEvents && <PulseToggle on={pulseMode} onToggle={() => setPulseMode(v => !v)} />}
       <ReplayStatusBadge
         tick={currentTick}
         tickMax={staticData.manifest.tickMax}

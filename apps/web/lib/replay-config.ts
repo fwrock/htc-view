@@ -39,6 +39,8 @@ export const REPLAY_ARTIFACT_FILES: readonly string[] = [
   "segments.arrow",
   "signals.json",
   "placements.json",
+  "persons.json",
+  "person_events.json",
   "stops.json",
   "rail_links.arrow",
   "road_network.json",

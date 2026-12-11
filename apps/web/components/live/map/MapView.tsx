@@ -84,6 +84,10 @@ interface Props {
   representation: VehicleRepresentation
   freeSpeedLookup: Map<string, number>
   onReady?: () => void
+  /** Extra deck.gl layers drawn on top (e.g. the Pulso hex columns). */
+  extraLayers?: unknown[]
+  /** Initial camera pitch in degrees (Pulso uses a tilted 3D view). */
+  initialPitch?: number
 }
 
 interface ViewState {
@@ -132,6 +136,8 @@ export function MapView({
   representation,
   freeSpeedLookup,
   onReady,
+  extraLayers,
+  initialPitch,
 }: Props) {
   const { t: translateText, intlLocale } = useI18n()
 
@@ -182,13 +188,18 @@ export function MapView({
   const windowSize = useWindowSize()
   const initialViewState = useMemo(() => {
     if (!boundingBox) return { longitude: 0, latitude: 0, zoom: 2 }
-    return new WebMercatorViewport({ width: windowSize.width, height: windowSize.height }).fitBounds(
+    const fitted = new WebMercatorViewport({ width: windowSize.width, height: windowSize.height }).fitBounds(
       [[boundingBox.minLon, boundingBox.minLat], [boundingBox.maxLon, boundingBox.maxLat]],
       { padding: 40, maxZoom: 18 }
     )
-  }, [boundingBox, windowSize])
+    return initialPitch ? { ...fitted, pitch: initialPitch, bearing: 0 } : fitted
+  }, [boundingBox, windowSize, initialPitch])
 
   const [viewState, setViewState] = useState<ViewState>(initialViewState)
+  // Toggling the Pulso view tilts the camera (and levels it again when turned off).
+  useEffect(() => {
+    setViewState(v => ({ ...v, pitch: initialPitch ?? 0, bearing: initialPitch ? v.bearing : 0 }))
+  }, [initialPitch])
 
   // A generous margin around the visible viewport so vehicles just outside the screen edge
   // don't visibly pop in/out as they cross it — the spatial-grid query cost scales with this
@@ -356,7 +367,7 @@ export function MapView({
   const coloredNodeLayer = useMemo(() => actorColor === "node"
     ? tintBinaryLayer(nodeLayer, colorBuffer(nodes.nodeId, actorHostColor!, selected?.kind === "node" ? selected.node.nodeId : undefined), "getFillColor")
     : nodeLayer, [nodeLayer, actorColor, nodes.nodeId, actorHostColor, selected])
-  const displayLayers = layers.map(layer => layer === linkLayer ? coloredLinkLayer : layer === nodeLayer ? coloredNodeLayer : layer)
+  const displayLayers = [...layers.map(layer => layer === linkLayer ? coloredLinkLayer : layer === nodeLayer ? coloredNodeLayer : layer), ...((extraLayers ?? []) as typeof layers)]
 
   // Binary-data layers don't carry a per-item JS object for deck.gl to hand back on pick —
   // only `info.index`, resolved into a plain info object on demand here (hover/click are rare,

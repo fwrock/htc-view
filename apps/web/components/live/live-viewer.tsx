@@ -14,6 +14,9 @@ import type { LinksTable, Manifest, NodesTable, RailLinksTable, StopConfig, Traf
 import { MapView, type VehicleRepresentation } from "./map/MapView"
 import { SpeedLegend } from "./map/SpeedLegend"
 import { useLiveSegments } from "./live/useLiveSegments"
+import { PulsePanel } from "./PulsePanel"
+import type { PersonStart } from "./live/personActivityStore"
+import { PulseToggle, usePulseLayers } from "./PulseControls"
 import { getSimulationStatus, getSimulationConfig } from "@/lib/htc-api"
 import { latestRecordedBase, liveStreamUrl } from "@/lib/live-session"
 import { getSimulations } from "@/lib/simedape-api"
@@ -26,6 +29,7 @@ interface StaticData {
   signals: TrafficSignalConfig[]
   stops: StopConfig[]
   railLinks: RailLinksTable
+  personStarts: PersonStart[]
 }
 
 /** Geometry comes from bundled artifacts or a geometry-only ETL of a mounted scenario. */
@@ -140,7 +144,9 @@ export function LiveViewer() {
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
         if (cancelled) return
         const [manifest, links, nodes, signals, stops, railLinks] = data
-        setStaticData({ manifest, links, nodes, signals, stops, railLinks })
+        // Optional artifact: absent (404/204) for scenarios without persons.
+        const personStarts: PersonStart[] = await source.fetchText("persons.json").then(t => t ? JSON.parse(t) : []).catch(() => [])
+        setStaticData({ manifest, links, nodes, signals, stops, railLinks, personStarts })
       })
       .catch((e: Error) => !cancelled && setError(e.message))
     return () => {
@@ -148,15 +154,18 @@ export function LiveViewer() {
     }
   }, [scenarioId])
 
-  const { segments, latestTick, connectionState, transit } = useLiveSegments(
+  const [pulseMode, setPulseMode] = useState(false)
+  const { segments, latestTick, connectionState, transit, pulse } = useLiveSegments(
     liveStreamUrl(LIVE_WS_URL, reportId ?? ""),
     staticData?.links ?? emptyLinks,
     staticData?.nodes ?? emptyNodes,
     staticData?.manifest.ticksPerSecond ?? 1,
-    { enabled: !!staticData && !!reportId, simulationId: reportId ?? undefined, railLinks: staticData?.railLinks, windowTicks: Math.max(2, (staticData?.manifest.ticksPerSecond ?? 1) * 2) }
+    { enabled: !!staticData && !!reportId, simulationId: reportId ?? undefined, railLinks: staticData?.railLinks, windowTicks: Math.max(2, (staticData?.manifest.ticksPerSecond ?? 1) * 2), pulse: true, pulseVisible: pulseMode, personStarts: staticData?.personStarts }
   )
 
   const currentTick = useSmoothLiveTick(latestTick)
+
+  const pulseLayers = usePulseLayers(pulseMode ? pulse : undefined, currentTick, staticData?.manifest.boundingBox, staticData?.manifest.ticksPerSecond ?? 1)
 
   const freeSpeedLookup = useMemo(
     () => (staticData ? buildFreeSpeedLookup(staticData.links) : new Map<string, number>()),
@@ -226,7 +235,11 @@ export function LiveViewer() {
         emissionKind="co2Grams"
         representation={representation}
         freeSpeedLookup={freeSpeedLookup}
+        extraLayers={pulseLayers}
+        initialPitch={pulseMode ? 55 : undefined}
       />
+      {pulseMode && pulse && <PulsePanel pulse={pulse} ticksPerSecond={staticData.manifest.ticksPerSecond} dayTicks={86400 * staticData.manifest.ticksPerSecond} />}
+      <PulseToggle on={pulseMode} onToggle={() => setPulseMode(v => !v)} />
       <LiveStatusBadge connectionState={connectionState} tick={currentTick} edgeTick={latestTick} vehicleCount={segments.length} />
       <SpeedLegend />
       <ScenarioControls

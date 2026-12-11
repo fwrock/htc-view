@@ -105,7 +105,7 @@ export async function GET(
     return new NextResponse(new Uint8Array(buf), { headers })
   }
 
-  if (["road_network.json", "placements.json"].includes(file))
+  if (["road_network.json", "placements.json", "persons.json", "person_events.json"].includes(file))
     return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } })
 
   return NextResponse.json(
