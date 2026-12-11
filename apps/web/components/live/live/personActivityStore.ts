@@ -30,12 +30,16 @@ export interface PulseTrip { from: [number, number]; to: [number, number]; fromN
 export interface PulseOpenTrip { from: [number, number]; to: [number, number]; t0: number }
 /** One link a person's vehicle entered: the street shape and when the vehicle was on it. */
 export interface PulseCarRun { path: [number, number][]; t0: number; t1: number }
+/** Cumulative origin–destination flow between two nodes (finished trips, whole day so far). */
+export interface PulseOd { from: [number, number]; to: [number, number]; n: number }
 export interface PulseSnapshot {
   tick: number
   trips: PulseTrip[]
   openTrips: PulseOpenTrip[]
   /** Recent links of vehicles that carry a located person, following real streets. */
   carRuns: PulseCarRun[]
+  /** Top origin–destination pairs by number of finished trips. */
+  od: PulseOd[]
   totals: number[]
   population: number
   /** People the scenario declares; 0 when unknown. `population` of them are located so far. */
@@ -62,7 +66,7 @@ export class PersonActivityStore {
   /** Trip in progress per person: where the person last was and since when. Walking legs
    * advance it (a walk's destination is known at its start); the next `person_activity_start`
    * closes whatever is left. */
-  private readonly pending = new Map<string, { node: number; t0: number; dest?: number }>()
+  private readonly pending = new Map<string, { node: number; t0: number; dest?: number; o: number }>()
   private trips: PulseTrip[] = []
   private expected = 0
   private latestTick = 0
@@ -172,7 +176,8 @@ export class PersonActivityStore {
       // A new leg starting means the previous one ended here: keep it as a finished trace.
       const prevLeg = this.pending.get(person)
       if (prevLeg && prevLeg.node !== node && tick > prevLeg.t0 && !this.hasRuns(person)) this.addTrip(prevLeg.node, node, prevLeg.t0, tick)
-      this.pending.set(person, { node, t0: tick, dest }) // `node` = origin (engine-reported, else last known)
+      // `o` is where the whole trip began; later legs keep it so the OD count uses the trip's origin.
+      this.pending.set(person, { node, t0: tick, dest, o: prevLeg?.o ?? node }) // `node` = this leg's origin
       const vehicle = asId(d.vehicle_id)
       this.releaseVehicle(person)
       if (vehicle) this.vehiclePerson.set(vehicle, person)
@@ -181,15 +186,26 @@ export class PersonActivityStore {
       const arrival = typeof d.arrival_tick === "number" ? d.arrival_tick : NaN
       if (from === undefined || to === undefined || !(arrival > tick)) return
       this.addTrip(from, to, tick, arrival)
-      this.pending.set(person, { node: to, t0: arrival, dest: this.pending.get(person)?.dest }) // a later leg (bus, metro) starts here
+      const before = this.pending.get(person)
+      this.pending.set(person, { node: to, t0: arrival, dest: before?.dest, o: before?.o ?? from }) // a later leg (bus, metro) starts here
     } else {
       const p = this.pending.get(person)
       // A trip that followed its vehicle's real links is already drawn from `carRuns`; a chord
       // on top would draw it twice.
       if (p && p.node !== node && tick > p.t0 && !this.hasRuns(person)) this.addTrip(p.node, node, p.t0, tick)
+      if (p && p.o !== node) this.countOd(p.o, node)
       this.pending.delete(person)
       this.releaseVehicle(person)
     }
+  }
+
+  private readonly odCounts = new Map<number, { a: number; b: number; n: number }>()
+
+  private countOd(a: number, b: number) {
+    const k = a * this.nodes.length + b
+    const c = this.odCounts.get(k)
+    if (c) c.n++
+    else this.odCounts.set(k, { a, b, n: 1 })
   }
 
   private addTrip(a: number, b: number, t0: number, t1: number) {
@@ -249,8 +265,14 @@ export class PersonActivityStore {
       if (p.dest === undefined || p.dest === p.node || p.t0 > this.latestTick) continue
       openTrips.push({ from: [this.nodes.lon[p.node]!, this.nodes.lat[p.node]!], to: [this.nodes.lon[p.dest]!, this.nodes.lat[p.dest]!], t0: p.t0 })
     }
+    const od = [...this.odCounts.values()].sort((x, y) => y.n - x.n).slice(0, 400).map(c => ({
+      from: [this.nodes.lon[c.a]!, this.nodes.lat[c.a]!] as [number, number],
+      to: [this.nodes.lon[c.b]!, this.nodes.lat[c.b]!] as [number, number],
+      n: c.n,
+    }))
     return {
       tick: this.latestTick,
+      od,
       trips: this.trips.slice(),
       openTrips,
       carRuns,

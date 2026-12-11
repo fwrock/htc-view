@@ -16,7 +16,8 @@ import { SpeedLegend } from "./map/SpeedLegend"
 import { useLiveSegments } from "./live/useLiveSegments"
 import { PulsePanel } from "./PulsePanel"
 import type { PersonStart } from "./live/personActivityStore"
-import { PulseToggle, usePulseLayers } from "./PulseControls"
+import { cellMetersFor, usePulseLayers } from "./PulseControls"
+import { ChartToggles, NO_CHARTS, SeriesPanel, useCongestionLayer, useSeries, useTransitLoadLayer, wantsTilt, type ChartToggleState } from "./ChartLayers"
 import { getSimulationStatus, getSimulationConfig } from "@/lib/htc-api"
 import { latestRecordedBase, liveStreamUrl } from "@/lib/live-session"
 import { getSimulations } from "@/lib/simedape-api"
@@ -154,7 +155,8 @@ export function LiveViewer() {
     }
   }, [scenarioId])
 
-  const [pulseMode, setPulseMode] = useState(false)
+  const [charts, setCharts] = useState<ChartToggleState>(NO_CHARTS)
+  const pulseMode = charts.pulse || charts.arcs
   const { segments, latestTick, connectionState, transit, pulse } = useLiveSegments(
     liveStreamUrl(LIVE_WS_URL, reportId ?? ""),
     staticData?.links ?? emptyLinks,
@@ -165,12 +167,18 @@ export function LiveViewer() {
 
   const currentTick = useSmoothLiveTick(latestTick)
 
-  const pulseLayers = usePulseLayers(pulseMode ? pulse : undefined, currentTick, staticData?.manifest.boundingBox, staticData?.manifest.ticksPerSecond ?? 1)
+  const pulseLayers = usePulseLayers(pulseMode ? pulse : undefined, currentTick, staticData?.manifest.boundingBox, staticData?.manifest.ticksPerSecond ?? 1, { columns: charts.pulse, arcs: charts.arcs })
 
   const freeSpeedLookup = useMemo(
     () => (staticData ? buildFreeSpeedLookup(staticData.links) : new Map<string, number>()),
     [staticData]
   )
+
+  const tps = staticData?.manifest.ticksPerSecond ?? 1
+  const cellM = cellMetersFor(staticData?.manifest.boundingBox)
+  const transitLayers = useTransitLoadLayer(transit, staticData?.stops ?? [], currentTick, tps, cellM, charts.transit)
+  const congestionLayers = useCongestionLayer(staticData?.links ?? emptyLinks, segments, currentTick, tps, freeSpeedLookup, cellM, charts.congestion)
+  const series = useSeries(segments, currentTick, tps, pulse?.totals[4] ?? 0, charts.series)
 
   function handleScenarioChange(id: string) {
     setScenarioId(id)
@@ -235,11 +243,12 @@ export function LiveViewer() {
         emissionKind="co2Grams"
         representation={representation}
         freeSpeedLookup={freeSpeedLookup}
-        extraLayers={pulseLayers}
-        initialPitch={pulseMode ? 55 : undefined}
+        extraLayers={[...congestionLayers, ...transitLayers, ...pulseLayers]}
+        initialPitch={wantsTilt(charts) ? 55 : undefined}
       />
-      {pulseMode && pulse && <PulsePanel pulse={pulse} ticksPerSecond={staticData.manifest.ticksPerSecond} dayTicks={86400 * staticData.manifest.ticksPerSecond} />}
-      <PulseToggle on={pulseMode} onToggle={() => setPulseMode(v => !v)} />
+      {charts.pulse && pulse && <PulsePanel pulse={pulse} ticksPerSecond={staticData.manifest.ticksPerSecond} dayTicks={86400 * staticData.manifest.ticksPerSecond} />}
+      {charts.series && <SeriesPanel samples={series} tick={currentTick} dayTicks={86400 * tps} />}
+      <ChartToggles value={charts} onChange={setCharts} available={{}} />
       <LiveStatusBadge connectionState={connectionState} tick={currentTick} edgeTick={latestTick} vehicleCount={segments.length} />
       <SpeedLegend />
       <ScenarioControls
